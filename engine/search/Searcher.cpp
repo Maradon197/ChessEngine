@@ -15,7 +15,13 @@
 
 
 namespace {
+	constexpr Move PROMOTION_FLAG = Move{ 1 } << 14;
 	constexpr Move CAPTURE_FLAG = Move{ 1 } << 18;
+
+	//move ordering bands, "like a human": checks, then captures, then the rest
+	//(a capture that also checks lands in the check band, MVV-LVA still sorts inside each band)
+	constexpr int CHECK_BONUS = 1000;
+	constexpr int CAPTURE_BONUS = 100;
 
 	bool isCapture(Move m) {
 		return (m & CAPTURE_FLAG) != 0;
@@ -28,32 +34,27 @@ namespace {
 		return NONE;
 	}
 
-	int moveOrderScore(Move m, const Position& pos) {
-		if (!isCapture(m))
-			return 0;
-		PieceType victim = pieceTypeAt(pos, !pos.side_to_move, (m >> 6) & 0x3f);
-		if (victim == NONE)
-			victim = PAWN;	//en passant: the destination square is empty
-		const PieceType attacker = pieceTypeAt(pos, pos.side_to_move, m & 0x3f);
-		return (victim + 1) * 8 - attacker;
-	}
+	//Does m give check? Cheap version for move ordering: moves the piece in a copy of
+	//the bitboards (no makeMove) and asks the attack detector about the enemy king
+	//finds:	direct AND discovered checks
+	//misses:	rook checks from castling, discovered checks through an en passant pawn
+	//			fuck me ig
+	bool givesCheck(Move m, const Position& pos) {
+		const Color us = pos.side_to_move;
+		const Bitboard from_bb = BB::oneSquareBB(m & 0x3f);
+		const Bitboard to_bb = BB::oneSquareBB((m >> 6) & 0x3f);
+		const PieceType mover = pieceTypeAt(pos, us, m & 0x3f);
+		const PieceType arriving = (m & PROMOTION_FLAG) ? static_cast<PieceType>((m >> 15) & 0x7) : mover;
 
-	void orderMoves(MoveList& list, const Position& pos) {
-		int scores[MAX_MOVES];
-		for (std::size_t i = 0; i < list.count; ++i)
-			scores[i] = moveOrderScore(list.moves[i], pos);
+		Position after = pos;
+		after.pieces[us][mover] &= ~from_bb;
+		after.pieces[us][arriving] |= to_bb;
+		after.color_occupancy[us] = (after.color_occupancy[us] & ~from_bb) | to_bb;
+		after.total_occupancy = (after.total_occupancy & ~from_bb) | to_bb;
+		//a captured piece stays in the enemy bitboards: it only acts as a blocker there, no harm
 
-		for (std::size_t i = 1; i < list.count; ++i) {
-			const Move move = list.moves[i];
-			const int score = scores[i];
-			std::size_t j = i;
-			for (; j > 0 && scores[j - 1] < score; --j) {
-				list.moves[j] = list.moves[j - 1];
-				scores[j] = scores[j - 1];
-			}
-			list.moves[j] = move;
-			scores[j] = score;
-		}
+		const Square enemy_king = BB::getSquareFromOneSquareBitboard(pos.pieces[!us][KING]);
+		return isSquareAttacked(enemy_king, us, after);
 	}
 
 	//@return: whether m was made (if not, the board is unchanged)
@@ -71,6 +72,39 @@ namespace {
 	}
 }//!namespace
 
+
+int Searcher::moveOrderScore(Move m, const Position& pos) {
+	int score = 0;
+	if (givesCheck(m, pos))
+		score += CHECK_BONUS;
+
+	if (isCapture(m)) {
+		PieceType victim = pieceTypeAt(pos, !pos.side_to_move, (m >> 6) & 0x3f);
+		if (victim == NONE)
+			victim = PAWN;	//en passant: the destination square is empty
+		const PieceType attacker = pieceTypeAt(pos, pos.side_to_move, m & 0x3f);
+		score += CAPTURE_BONUS + (victim + 1) * 8 - attacker;	//MVV-LVA
+	}
+	return score;
+}
+
+void Searcher::orderMoves(MoveList& list, const Position& pos) {
+	int scores[MAX_MOVES];
+	for (std::size_t i = 0; i < list.count; ++i)
+		scores[i] = moveOrderScore(list.moves[i], pos);
+
+	for (std::size_t i = 1; i < list.count; ++i) {
+		const Move move = list.moves[i];
+		const int score = scores[i];
+		std::size_t j = i;
+		for (; j > 0 && scores[j - 1] < score; --j) {
+			list.moves[j] = list.moves[j - 1];
+			scores[j] = scores[j - 1];
+		}
+		list.moves[j] = move;
+		scores[j] = score;
+	}
+}
 
 //"I" refers to the view of the currently examined player
 // -> not necessarily the player to move (at root level)!
@@ -184,6 +218,7 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 
 	const Position& pos = this->board.getPosition();
 	MoveList legal_moves = generator.generateLegalMovesInPosition(pos, this->board);
+	orderMoves(legal_moves, pos);
 
 	EvalValue best_score = SearchLimits::MINUS_INFINITY;	//root alpha
 	Move best_move = 0;										//0 = "no move found"

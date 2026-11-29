@@ -68,6 +68,8 @@ struct SearchResult {
 
 class Searcher {
 private:
+	int moveOrderScore(Move m, const Position& pos);
+	void orderMoves(MoveList& list, const Position& pos);
 	bool stopSearchFlag;
 	SearchObserver* observer = nullptr;	//optional, see SearchObserver.hpp
 	int maxQuiescenceDepth = SearchLimits::DEFAULT_QUIESCENCE_DEPTH;	//plies of captures after the horizon, 0 = off
