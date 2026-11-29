@@ -34,9 +34,9 @@ const char* const EXPAND_KEY = "searchWindow/expandPlies";
 constexpr qreal QUIESCENCE_PEEK = 1.0;	//columns kept free for quiescence when framing, so a slide has room
 constexpr qreal QUIESCENCE_OPACITY = 0.22;	//quiescence moves are only a hint
 constexpr qreal ROOT_MARGIN = 14;	//screen pixels the root keeps from the left edge when the view slides
-//the search window shows the root moves in search order, but the searcher doesn't order them yet (only below the
-//root): until it does, the order bar would claim a preference that isn't there, so it starts one ply deeper
-constexpr bool ROOT_MOVES_ORDERED = false;
+//the search window shows the root moves in search order; the searcher orders them like every other node,
+//so the order bar is shown from the root moves on (set to false if the root ever goes back to generator order)
+constexpr bool ROOT_MOVES_ORDERED = true;
 constexpr qreal ORDER_FALLOFF = 2.2;	//the order bar's strength is exp(-order / ORDER_FALLOFF): 1, 0.63, 0.40, 0.26, ...
 
 const QColor CUTOFF_COLOR(245, 166, 35);
