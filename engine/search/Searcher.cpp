@@ -106,6 +106,38 @@ void Searcher::orderMoves(MoveList& list, const Position& pos) {
 	}
 }
 
+void Searcher::orderQuietRootMoves(MoveList& list, const Position& pos) {
+
+	std::size_t first_quiet = 0;
+	while (first_quiet < list.count && moveOrderScore(list.moves[first_quiet], pos) > 0)
+		++first_quiet;
+
+	auto saved_observer = observer;
+	observer = nullptr;
+
+	EvalValue scores[MAX_MOVES];
+	for (std::size_t i = first_quiet; i < list.count; ++i) {
+		board.makeMove(list.moves[i]);
+		SearchInfo info = { 1, 1, SearchLimits::MINUS_INFINITY, SearchLimits::PLUS_INFINITY };
+		scores[i] = -recursiveSearch(info);
+		board.unmakeMove();
+	}
+	observer = saved_observer;
+
+
+	for (std::size_t i = first_quiet + 1; i < list.count; ++i) {
+		const Move move = list.moves[i];
+		const EvalValue score = scores[i];
+		std::size_t j = i;
+		for (; j > first_quiet && scores[j - 1] < score; --j) {
+			list.moves[j] = list.moves[j - 1];
+			scores[j] = scores[j - 1];
+		}
+		list.moves[j] = move;
+		scores[j] = score;
+	}
+}
+
 //"I" refers to the view of the currently examined player
 // -> not necessarily the player to move (at root level)!
 EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
@@ -218,7 +250,9 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 
 	const Position& pos = this->board.getPosition();
 	MoveList legal_moves = generator.generateLegalMovesInPosition(pos, this->board);
+
 	orderMoves(legal_moves, pos);
+	orderQuietRootMoves(legal_moves, pos);
 
 	EvalValue best_score = SearchLimits::MINUS_INFINITY;	//root alpha
 	Move best_move = 0;										//0 = "no move found"
