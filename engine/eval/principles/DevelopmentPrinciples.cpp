@@ -91,7 +91,7 @@ namespace principles {
 			
 			const Bitboard harassers = ai.by[!c][PAWN] | ai.by[!c][KNIGHT] | ai.by[!C][BISHOP];
 
-
+			if(QueenBB & harassers) return -30.0f;
 		}
 	}
 
