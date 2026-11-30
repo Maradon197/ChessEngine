@@ -12,6 +12,7 @@
 #include "AnalysisSidebar.hpp"
 #include "BoardWidget.hpp"
 #include "Doorman.hpp"
+#include "FlightSchoolDialog.hpp"
 #include "KeyBindings.hpp"
 #include "ModeSwitch.hpp"
 #include "MoveTreeOverlay.hpp"
@@ -46,6 +47,11 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	auto* toolBarSpacer = new QWidget(toolBar);
 	toolBarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
 	toolBar->addWidget(toolBarSpacer);
+	flightSchoolButton = new QToolButton(toolBar);
+	flightSchoolButton->setText(tr("Flight School"));
+	flightSchoolButton->setToolTip(tr("Launch the test suite: move generation, evaluation, search, tactics"));
+	flightSchoolButton->setFocusPolicy(Qt::NoFocus);
+	toolBar->addWidget(flightSchoolButton);
 	tutorialButton = new QToolButton(toolBar);
 	tutorialButton->setText(tr("Tutorial"));
 	tutorialButton->setToolTip(tr("Show the tutorial again"));
@@ -110,6 +116,12 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	connect(tutorial, &TutorialOverlay::lessonEntered, this, &MainWindow::enterTutorialLesson);
 	connect(tutorial, &TutorialOverlay::finished, this, &MainWindow::endTutorial);
 	connect(tutorialButton, &QToolButton::clicked, this, &MainWindow::startTutorial);
+	connect(flightSchoolButton, &QToolButton::clicked, this, [this] {
+		if (!flightSchool) flightSchool = new FlightSchoolDialog(getAnalysisQuiescenceDepth(), this);
+		flightSchool->show();
+		flightSchool->raise();
+		flightSchool->activateWindow();
+	});
 
 	connect(modeSwitch, &ModeSwitch::modeRequested, this, &MainWindow::setViewMode);
 	connect(playView, &PlayView::focusModeRequested, this, &MainWindow::setFocusMode);

@@ -1,0 +1,79 @@
+# Flight School
+
+Rhea's test suite. It runs without the GUI (`flightschool` executable) or from the GUI (toolbar → **Flight School**),
+and writes a report with charts (`report.html`) plus the same content as tables (`report.md`).
+
+## Running it
+
+From the GUI: **Flight School** in the toolbar. Tick categories or single checks, set the time cap, click **Launch**.
+The report opens in the browser when the run is done. Reports go to `%APPDATA%/ChessEngineGUI/flight-school`
+(**Reports folder** button). Closing the dialog doesn't stop a run, quitting the app does.
+
+From the command line (build the `flightschool` target, no Qt needed):
+
+```
+flightschool                          all checks, reports in ./flight-school-reports
+flightschool --list                   all checks with their ids
+flightschool --only search,movegen.perft
+flightschool --cap 5000 --depth 10 --qdepth 6 --out "%APPDATA%/ChessEngineGUI/flight-school"
+```
+
+Exit code 1 if a check failed, so it can run in CI or a pre-push hook. Build in **Release**: Debug timings are
+meaningless (the report warns about it).
+
+## What gets written
+
+```
+<report folder>/
+  latest.html, latest.md          the newest report
+  2026-11-29_18-30-12/            one folder per run
+  history/2026-11-29_18-30-12.tsv the run's metrics
+```
+
+Every run compares itself with the previous one in the same folder: bars get a white tick at the old value
+and a "was ..." note, green if it got better by 10% or more, red if worse. Use the same report folder for the
+GUI and the command line if you want one history (`--out`).
+
+## The checks
+
+| Category | Check | What it tells you |
+|---|---|---|
+| Move generation | Perft correctness | Leaf counts of 6 reference positions against the known numbers |
+| | Perft speed | Leaf nodes per second |
+| | Component timing | ns per call: legal / pseudo-legal / captures-only lists, make+unmake, attack lookups |
+| | Captures-only generator | Quiescence's capture list equals the capture-flagged moves of the full list |
+| | Move flags | Capture / en passant / castle / promotion bits match the board |
+| Rules & board | Make / unmake | Random games: every move undone bit for bit, board invariants hold |
+| | Game end detection | Mate, stalemate, insufficient material, fifty moves, threefold |
+| | FEN round trip | Flight School's own FEN code |
+| Evaluation | Evaluation speed | ns per `overallScore` |
+| | Colour symmetry | Mirrored position with colours swapped scores the same |
+| | Sanity | Material expectations, scores of the library positions |
+| | Principles | Which principles are implemented, their value range and cost |
+| Search | Depth and time | Time and nodes per depth until the time cap |
+| | Move ordering | First-move cutoff rate, moves tried until a cutoff (at depth 5) |
+| | Tree shape | Effective branching factor, quiescence share, seldepth |
+| | Where time goes | Modelled split: evaluation, move generation, make/unmake, rest |
+| | Determinism | Same search twice, same result |
+| Tactics | Tactics suite | Mates, forks, hanging and poisoned material: found, at which depth |
+| | Mate scores | Mate distance in the score, stalemate = 0, game over at the root |
+
+## How the search is measured
+
+No engine code was changed for this. The searcher already reports every move it enters and leaves through
+`SearchObserver`; Flight School's `SearchProbe` (Internal.cpp) counts nodes, evaluations, cutoffs and their move
+index from that. `searchPosition` can't be stopped yet, so the probe is also the time limit: it throws out of
+`enterNode` once the cap has passed, which unwinds the search, and that Searcher is thrown away.
+
+Note for `SearchObserver` users: `leaveNode(score)` gets the score **from the parent's view** (already negated).
+
+The only change outside this folder: `BoardState::setPosition()` (a setter, so a FEN can be loaded).
+
+## Adding things
+
+- A position: `Positions.cpp`. Check FENs, perft numbers and best moves with another tool first (python-chess:
+  `pip install chess`).
+- A check: write `CheckResult checkSomething(Context&)` in one of `checks/*.cpp`, declare it in `Internal.hpp`,
+  add a line to the registry in `FlightSchool.cpp`. It shows up in the GUI and the CLI automatically.
+  Fill `result.blocks` with `BarChart`, `StackChart`, `LineChart`, `Table` or `Note`; the report draws them.
+  Give numbers worth tracking a `Metric` (stable id) so the next run can compare.

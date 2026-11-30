@@ -372,3 +372,6 @@ CMakeLists.txt.user*
 
 # Claude Code temp files
 .claude_tmp/
+
+# Flight School reports (command line default folder)
+flight-school-reports/

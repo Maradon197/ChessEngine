@@ -23,6 +23,7 @@ qt_add_library(ChessGui STATIC
     TutorialOverlay.hpp     TutorialOverlay.cpp
     TutorialLessons.cpp
     MainWindow.hpp          MainWindow.cpp
+    FlightSchoolDialog.hpp  FlightSchoolDialog.cpp
 )
 
 target_include_directories(ChessGui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -31,6 +32,7 @@ target_link_libraries(ChessGui PUBLIC
     ChessCore
     ChessUtil
     ChessEngine
+    ChessFlightSchool
     Qt::Core
     Qt::Widgets
 )

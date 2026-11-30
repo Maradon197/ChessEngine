@@ -13,6 +13,7 @@ private:
 	void updateOccupanciesToMatchPieceBB();
 public:
 	void setStartingPosition();
+	void setPosition(const Position& new_position) { position = new_position; undoable_history.clear(); }	//e.g. from a FEN, forgets the history
 
 	bool makeMove(Move m);
 	int unmakeMove();

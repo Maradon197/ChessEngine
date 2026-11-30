@@ -1,0 +1,168 @@
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include "Evaluator.hpp"
+#include "PrincipleRegistry.hpp"
+
+#include "Fen.hpp"
+#include "Internal.hpp"
+
+namespace flightschool {
+
+CheckResult checkEvalSpeed(Context& context) {
+	CheckResult result;
+	Evaluator evaluator;
+	BarChart chart{ "Evaluator::overallScore per call", "bar = now, tick = previous run", false, true, {}, ValueKind::NANOSECONDS };
+	double sum = 0;
+	int count = 0;
+	for (const TestPosition& position : getTestPositions()) {
+		if (context.cancelled()) break;
+		const Position pos = boardFromFen(position.fen).getPosition();
+		const double ns = nanosecondsPerCall([&] { benchmarkSink += static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100); }, 25);
+		const std::string id = "eval.ns." + slug(position.name);
+		chart.rows.push_back({ std::string(position.name), BB::popCount(pos.total_occupancy) > 0 ? std::to_string(BB::popCount(pos.total_occupancy)) + " pieces" : "",
+			ns, formatNs(ns), id, Tone::GREY });
+		result.metrics.push_back({ id, std::string(position.name) + " eval time", ns, "ns", true });
+		sum += ns;
+		++count;
+	}
+	const double average = count ? sum / count : 0;
+	result.metrics.push_back({ "eval.ns.average", "Average eval time", average, "ns", true });
+	result.blocks.push_back(chart);
+	result.status = Status::INFO;
+	result.summary = "average " + formatNs(average) + " per evaluation, ~" + formatCount(1e9 / std::max(average, 1e-9)) + " evaluations per second";
+	return result;
+}
+
+CheckResult checkEvalSymmetry(Context& context) {
+	CheckResult result;
+	context.report("sampling positions");
+	Evaluator evaluator;
+	std::vector<Position> positions = randomPositions(40, 80, 31337);
+	for (const TestPosition& position : getTestPositions()) positions.push_back(boardFromFen(position.fen).getPosition());
+	double worst = 0;
+	int asymmetric = 0;
+	Table table{ "Asymmetric positions (first 8)", { "Position", "Score", "Mirrored score" }, {}, {} };
+	for (const Position& pos : positions) {
+		const EvalValue a = evaluator.overallScore(pos);
+		const EvalValue b = evaluator.overallScore(fen::mirror(pos));
+		const double difference = std::abs(static_cast<double>(a) - static_cast<double>(b));
+		worst = std::max(worst, difference);
+		if (difference > 0.005) {
+			++asymmetric;
+			if (table.rows.size() < 8) {
+				table.rows.push_back({ fen::build(pos), formatFixed(a, 2), formatFixed(b, 2) });
+				table.rowStatus.push_back(Status::FAIL);
+			}
+		}
+	}
+	result.status = asymmetric ? Status::FAIL : Status::PASS;
+	result.summary = asymmetric ? std::to_string(asymmetric) + " of " + std::to_string(positions.size()) + " positions score differently for the other colour (worst gap " + formatFixed(worst, 2) + " pawns)"
+		: "all " + std::to_string(positions.size()) + " positions score the same with colours swapped";
+	result.blocks.push_back(Note{ "Each position is flipped vertically with colours swapped. The evaluator returns the side to move's view, "
+		"so both must get the same score; a gap means a table or term treats white and black differently." });
+	if (!table.rows.empty()) result.blocks.push_back(table);
+	return result;
+}
+
+CheckResult checkEvalSanity(Context&) {
+	CheckResult result;
+	Evaluator evaluator;
+	struct Expectation { const char* name; const char* fen; double min, max; };	//white's view, pawns
+	const std::vector<Expectation> expectations = {
+		{ "Start position is about equal", fen::START, -0.35, 0.35 },
+		{ "White up a queen", "4k3/8/8/8/8/8/8/3QK3 w - - 0 1", 5, 100 },
+		{ "Black up a queen, white to move", "3qk3/8/8/8/8/8/8/4K3 w - - 0 1", -100, -5 },
+		{ "Black up a queen, black to move", "3qk3/8/8/8/8/8/8/4K3 b - - 0 1", -100, -5 },
+		{ "Extra pawn is worth roughly a pawn", "4k3/pppp4/8/8/8/8/PPPPP3/4K3 w - - 0 1", 0.5, 2.0 },
+		{ "Rook beats a knight", "4k3/8/8/8/8/8/2n5/R3K3 w - - 0 1", 1.0, 4.0 },
+	};
+	Table checks{ "Expectations (white's view, pawns)", { "Case", "Expected", "Score" }, {}, {} };
+	int wrong = 0;
+	for (const Expectation& e : expectations) {
+		const Position pos = boardFromFen(e.fen).getPosition();
+		const EvalValue stm = evaluator.overallScore(pos);
+		const double white = pos.side_to_move == WHITE ? stm : -stm;
+		const bool ok = std::isfinite(white) && white >= e.min && white <= e.max;
+		if (!ok) ++wrong;
+		checks.rows.push_back({ e.name, formatFixed(e.min, 2) + " … " + formatFixed(e.max, 2), formatFixed(white, 2) });
+		checks.rowStatus.push_back(ok ? Status::PASS : Status::FAIL);
+	}
+	result.blocks.push_back(checks);
+
+	Table scores{ "Library positions (white's view, pawns)", { "Position", "Score", "Side to move" }, {}, {} };
+	for (const TestPosition& position : getTestPositions()) {
+		const Position pos = boardFromFen(position.fen).getPosition();
+		const EvalValue stm = evaluator.overallScore(pos);
+		const double white = pos.side_to_move == WHITE ? stm : -stm;
+		scores.rows.push_back({ std::string(position.name), (white > 0 ? "+" : "") + formatFixed(white, 2), pos.side_to_move == WHITE ? "white" : "black" });
+		scores.rowStatus.push_back(Status::INFO);
+	}
+	result.blocks.push_back(scores);
+	result.status = wrong ? Status::WARN : Status::PASS;
+	result.summary = wrong ? std::to_string(wrong) + " of " + std::to_string(expectations.size()) + " expectations missed" : "all " + std::to_string(expectations.size()) + " expectations met";
+	return result;
+}
+
+CheckResult checkPrinciples(Context& context) {
+	CheckResult result;
+	context.report("sampling positions");
+	std::vector<Position> positions = randomPositions(20, 60, 2024);
+	for (const TestPosition& position : getTestPositions()) positions.push_back(boardFromFen(position.fen).getPosition());
+
+	struct Row { std::string title; double ns = 0; float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest(); bool broken = false; };
+	std::vector<Row> rows;
+	int varying = 0, broken = 0;
+	double totalNs = 0;
+	for (const PrincipleInfo& principle : PRINCIPLES) {
+		if (context.cancelled()) break;
+		Row row{ std::string(principle.title) };
+		if (!principle.calculateScore) { row.broken = true; rows.push_back(row); ++broken; continue; }
+		for (const Position& pos : positions) {
+			const EvalContext evalContext{ pos };
+			const float value = principle.calculateScore(evalContext);
+			if (!std::isfinite(value) || value < -100.0f || value > 100.0f) row.broken = true;
+			row.low = std::min(row.low, value);
+			row.high = std::max(row.high, value);
+		}
+		//timing on a handful of positions is enough
+		for (std::size_t i = positions.size() - getTestPositions().size(); i < positions.size(); ++i) {
+			const EvalContext evalContext{ positions[i] };
+			row.ns += nanosecondsPerCall([&] { benchmarkSink += static_cast<std::uint64_t>(principle.calculateScore(evalContext) * 1000); }, 2);
+		}
+		row.ns /= static_cast<double>(getTestPositions().size());
+		totalNs += row.ns;
+		if (row.low != row.high) ++varying;
+		if (row.broken) ++broken;
+		rows.push_back(row);
+	}
+
+	BarChart chart{ "Cost per principle", "only principles whose value changes between positions, the others are still stubs", true, true, {}, ValueKind::NANOSECONDS };
+	Table table{ "Implemented principles", { "Principle", "Range seen", "Cost" }, {}, {} };
+	std::string stubs;
+	int stubCount = 0;
+	for (const Row& row : rows) {
+		const bool varies = row.low != row.high;
+		if (varies)
+			chart.rows.push_back({ row.title, "", row.ns, formatNs(row.ns), "eval.principle." + slug(row.title) + ".ns", Tone::GREY });
+		if (!varies && !row.broken) {	//stubs: one line instead of a table row each
+			stubs += (stubs.empty() ? "" : ", ") + row.title + " (" + formatFixed(row.low, 2) + ")";
+			++stubCount;
+			continue;
+		}
+		table.rows.push_back({ row.title, row.broken ? "out of range / NaN" : (varies ? formatFixed(row.low, 2) + " … " + formatFixed(row.high, 2) : "constant " + formatFixed(row.low, 2)), formatNs(row.ns) });
+		table.rowStatus.push_back(row.broken ? Status::FAIL : (varies ? Status::PASS : Status::SKIPPED));
+	}
+	if (!chart.rows.empty()) result.blocks.push_back(chart);
+	if (!table.rows.empty()) result.blocks.push_back(table);
+	if (stubCount) result.blocks.push_back(Note{ std::to_string(stubCount) + " principles return the same value everywhere (stubs so far): " + stubs });
+	result.metrics.push_back({ "eval.principles.implemented", "Principles with varying output", static_cast<double>(varying), "", false });
+	result.metrics.push_back({ "eval.principles.ns.total", "All principles, one position", totalNs, "ns", true });
+	result.status = broken ? Status::FAIL : Status::INFO;
+	result.summary = std::to_string(varying) + " of " + std::to_string(rows.size()) + " principles give varying output; all of them together cost " + formatNs(totalNs) + " per position"
+		+ (broken ? ", " + std::to_string(broken) + " out of [-100, 100] or NaN" : "");
+	return result;
+}
+
+} // !namespace flightschool

@@ -8,6 +8,7 @@
 #include "GuiTypes.hpp"
 
 class AnalysisSidebar;
+class FlightSchoolDialog;
 class BoardWidget;
 class Doorman;
 class KeyBindings;
@@ -81,6 +82,8 @@ private:
 	MoveTreeOverlay* moveTree = nullptr;
 	QLabel* fadeCover = nullptr;	//snapshot of the old view, fades out over the new one
 	QPropertyAnimation* fade = nullptr;
+	QToolButton* flightSchoolButton = nullptr;
+	FlightSchoolDialog* flightSchool = nullptr;	//created on first use
 	QToolButton* tutorialButton = nullptr;
 	TutorialOverlay* tutorial = nullptr;
 	SearchWindow* searchWindow = nullptr;

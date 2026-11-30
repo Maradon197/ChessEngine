@@ -11,6 +11,7 @@ endif()
 add_subdirectory(core)
 add_subdirectory(engine)
 add_subdirectory(util)
+add_subdirectory(flightschool)	#test suite: flightschool executable + library for the GUI launcher
 
 option(CHESS_BUILD_GUI "Build the Qt GUI (needs Qt 6.5 or newer)" ON)
 if(CHESS_BUILD_GUI)
