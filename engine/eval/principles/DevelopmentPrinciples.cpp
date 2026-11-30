@@ -52,12 +52,12 @@ namespace principles {
 
 		if(pos.fullmove_counter > OPENING_FULLMOVES) return 0.0f;
 
-		return symmetric(pos, [&](Color c)) {
+		return symmetric(pos, [&](Color c) {
 			//bad position: knights still home and bishops that have already been developed
 			const int knightHomeSq = popCount(pos.pieces[c][KNIGHT] & relative(c, ( bb(B1) | bb(G1) )));
-			const int bishopLeftSq = popCount(pos.pieces[c][BISHOP] & relatve(c, ( bb(C1) | bb(F1) )));
+			const int bishopLeftSq = popCount(pos.pieces[c][BISHOP] & relative(c, ( bb(C1) | bb(F1) )));
 			return -25.0f * knightHomeSq * bishopLeftSq;
-		}
+		});
 	}
 
 	float dontMoveSamePieceTwice(const EvalContext& ctx) {
@@ -70,7 +70,7 @@ namespace principles {
 		if(pos.fullmove_counter > OPENING_FULLMOVES - 3) return 0.0f;
 
 		float score;
-		return symmetric(pos, [&](Color c)) {
+		return symmetric(pos, [&](Color c) {
 			const Bitboard QueenBB = pos.pieces[c][QUEEN];
 			if(!QueenBB || 							//Queen gone (bruh)
 				(QueenBB & relative(c, bb(D1))) ||	//Queen home (good)
@@ -78,7 +78,7 @@ namespace principles {
 				return 0.0f;
 			}
 
-			const int undeveloped_piece_count = popCount((pos.pieces[c][KNIGHT] | pos.pieces[BISHOP]) &
+			const int undeveloped_piece_count = popCount((pos.pieces[c][KNIGHT] | pos.pieces[c][BISHOP]) &
 				relative(c, bb(B1) | bb(C1) | bb(F1) | bb(G1)));
 			
 			score = -12.0f * undeveloped_piece_count;
@@ -86,13 +86,14 @@ namespace principles {
 			if(QueenBB & relative(c, rankBB(4) | rankBB(5) | rankBB(6) | rankBB(7))) 
 				score -= 22.0f;
 			
-				const AttackInfo ai = attackInfo(pos);
+			const AttackInfo ai = attackInfo(pos);
 
 			
-			const Bitboard harassers = ai.by[!c][PAWN] | ai.by[!c][KNIGHT] | ai.by[!C][BISHOP];
+			const Bitboard harassers = ai.by[!c][PAWN] | ai.by[!c][KNIGHT] | ai.by[!c][BISHOP];
 
 			if(QueenBB & harassers) return -30.0f;
-		}
+			return score;
+		});
 	}
 
 	float castleOftenEarly(const EvalContext& ctx) {
