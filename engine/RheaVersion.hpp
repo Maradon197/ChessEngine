@@ -9,7 +9,7 @@
 namespace rhea {
 
 inline constexpr const char* NAME = "Rhea";
-inline constexpr const char* VERSION = "0.3.0";
+inline constexpr const char* VERSION = "0.4.0";
 
 //"Rhea 0.3.0"
 inline std::string getFullName() {
