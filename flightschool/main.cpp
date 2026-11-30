@@ -2,6 +2,7 @@
 //
 //	flightschool                      all default checks, report in ./flight-school-reports
 //	flightschool --list               show the checks and their ids
+//	flightschool --quick              the quick report only (perft, ordering, tree shape, time split)
 //	flightschool --only search,movegen.perft   ids or id prefixes (= categories), comma separated
 //	flightschool --cap 5000 --depth 10 --qdepth 6 --out C:/somewhere
 //
@@ -17,7 +18,7 @@
 
 namespace {
 	void printUsage() {
-		std::cout << "usage: flightschool [--list] [--only ids] [--cap ms] [--depth n] [--qdepth n] [--perft-cap ms] [--out folder]\n";
+		std::cout << "usage: flightschool [--list] [--quick] [--only ids] [--cap ms] [--depth n] [--qdepth n] [--perft-cap ms] [--out folder]\n";
 	}
 }
 
@@ -40,7 +41,8 @@ int main(int argc, char* argv[]) {
 				}
 				return 0;
 			}
-			if (arg == "--only") only = value();
+			if (arg == "--quick") options.quick = true;
+			else if (arg == "--only") only = value();
 			else if (arg == "--cap") options.searchTimeCapMs = std::stoll(value());
 			else if (arg == "--depth") options.maxSearchDepth = std::stoi(value());
 			else if (arg == "--qdepth") options.quiescenceDepth = std::stoi(value());

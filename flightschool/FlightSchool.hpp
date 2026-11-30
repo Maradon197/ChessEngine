@@ -27,6 +27,7 @@ struct CheckInfo {
 
 struct Options {
 	std::set<std::string> checks;	//ids to run, empty = all with defaultOn
+	bool quick = false;	//the quick report: runs quickChecks() only (ignores checks) and writes quick.html
 	long long searchTimeCapMs = 2000;	//no single search may take longer, the depth sweep stops there
 	int maxSearchDepth = 8;		//the sweep never goes beyond this
 	int quiescenceDepth = 6;	//plies of captures behind the horizon, like the GUI slider
@@ -48,6 +49,7 @@ struct RunOutput {
 };
 
 const std::vector<CheckInfo>& listChecks();
+const std::set<std::string>& quickChecks();	//perft, perft speed, move ordering, tree shape, where time goes
 std::vector<std::string> listCategories();	//in display order
 
 RunOutput run(const Options& options);	//blocking, call it from a worker thread in a GUI; initAttackTables() must have run

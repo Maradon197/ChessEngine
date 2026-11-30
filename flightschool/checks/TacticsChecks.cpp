@@ -24,7 +24,7 @@ namespace {
 CheckResult checkTactics(Context& context) {
 	CheckResult result;
 	Table table{ "Test positions", { "Position", "Theme", "Wanted", "Engine's choice by depth", "Solved at", "Time to solve" }, {}, {} };
-	BarChart chart{ "Time to solve", "log scale · first depth that plays a right move (and keeps it) · tick = previous run", true, true, {}, ValueKind::MILLISECONDS };
+	BarChart chart{ "Time to solve", "log scale", true, true, {}, ValueKind::MILLISECONDS };
 	int failed = 0, late = 0, solvedCount = 0, required = 0;
 	for (const TacticPosition& tactic : getTacticPositions()) {
 		if (context.cancelled()) break;
@@ -88,9 +88,6 @@ CheckResult checkTactics(Context& context) {
 	result.metrics.push_back({ "tactics.solved", "Tactics solved", static_cast<double>(solvedCount), "", false });
 	result.blocks.push_back(chart);
 	result.blocks.push_back(table);
-	result.blocks.push_back(Note{ "Each position is searched at depth 1, 2, ... until a right move is found and confirmed one depth deeper. "
-		"'Expected' is the depth plain alpha-beta with quiescence needs; solving later points at the horizon, e.g. mate and stalemate are only "
-		"recognised above it." });
 	result.status = failed ? Status::FAIL : (late ? Status::WARN : Status::PASS);
 	result.summary = std::to_string(solvedCount) + " solved, " + std::to_string(failed) + " of " + std::to_string(required) + " required ones missed"
 		+ (late ? ", " + std::to_string(late) + " found later than expected" : "");
@@ -124,9 +121,6 @@ CheckResult checkMateScores(Context& context) {
 		table.rowStatus.push_back(ok ? Status::PASS : (rootCase ? Status::WARN : Status::FAIL));
 	}
 	result.blocks.push_back(table);
-	if (rootIssues)
-		result.blocks.push_back(Note{ "The root of searchPosition doesn't check for a finished game: with no legal moves it returns MINUS_INFINITY and no move. "
-			"The GUI never searches a finished game, so this only matters once something else (UCI, self-play) calls the search." });
 	result.status = wrong ? Status::FAIL : (rootIssues ? Status::WARN : Status::PASS);
 	result.summary = wrong ? std::to_string(wrong) + " mate scores are wrong"
 		: (rootIssues ? "mate scores right; game-over at the root isn't handled (" + std::to_string(rootIssues) + " cases)" : "all mate scores right");

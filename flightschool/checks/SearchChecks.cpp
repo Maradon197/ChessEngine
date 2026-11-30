@@ -1,7 +1,11 @@
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "Evaluator.hpp"
+#include "AttackDetector.hpp"
+#include "AttackTables.hpp"
+#include "LegalMoveGenerator.hpp"
 #include "PseudoLegalMoveGenerator.hpp"
 
 #include "Fen.hpp"
@@ -35,11 +39,10 @@ CheckResult checkSearchDepth(Context& context) {
 	const std::vector<SweepPosition>& sweep = context.sweep();
 	const long long cap = context.options.searchTimeCapMs;
 
-	LineChart timeChart{ "Time per search depth", "log scale · each depth is a fresh search (no iterative deepening yet) · quiescence depth "
-		+ std::to_string(context.options.quiescenceDepth), "Depth", "ms", true, {} };
-	LineChart nodeChart{ "Nodes per search depth", "log scale · solid = all nodes, dashed = main search only (without quiescence)", "Depth", "nodes", true, {} };
+	LineChart timeChart{ "Time per search depth", "log scale · quiescence depth " + std::to_string(context.options.quiescenceDepth), "Depth", "ms", true, {} };
+	LineChart nodeChart{ "Nodes per search depth", "log scale · dashed = main search only", "Depth", "nodes", true, {} };
 	Table table{ "How deep within " + formatTime(static_cast<double>(cap)) + " per search", { "Position", "Depth", "Time", "Nodes", "Speed", "Best move", "Stopped because" }, {}, {} };
-	BarChart fixedDepth{ "Depth 4, wall time", "log scale · bar = now, tick = previous run", true, true, {}, ValueKind::MILLISECONDS };
+	BarChart fixedDepth{ "Depth 4, wall time", "log scale", true, true, {}, ValueKind::MILLISECONDS };
 
 	int shallow = 0;
 	for (std::size_t index = 0; index < sweep.size(); ++index) {
@@ -92,9 +95,9 @@ CheckResult checkSearchDepth(Context& context) {
 CheckResult checkMoveOrdering(Context& context) {
 	CheckResult result;
 	const std::vector<SweepPosition>& sweep = context.sweep();
-	BarChart firstMove{ "Cutoffs on the first move", "main search at depth " + std::to_string(REFERENCE_DEPTH) + " · strong engines are above 90% · tick = previous run", false, false, {}, ValueKind::PERCENT };
-	BarChart avgIndex{ "Moves tried until a cutoff", "average position of the cutoff move (1 = perfect ordering)", false, true, {}, ValueKind::DECIMAL };
-	StackChart spread{ "Which move caused the cutoff", "share of main-search cutoffs by the 1st, 2nd, ... move", {} };
+	BarChart firstMove{ "Cutoffs on the first move", "main search, depth " + std::to_string(REFERENCE_DEPTH), false, false, {}, ValueKind::PERCENT };
+	BarChart avgIndex{ "Moves tried until a cutoff", "average position of the cutoff move, depth " + std::to_string(REFERENCE_DEPTH), false, true, {}, ValueKind::DECIMAL };
+	StackChart spread{ "Which move caused the cutoff", "main search, depth " + std::to_string(REFERENCE_DEPTH), {} };
 	Table table{ "Details", { "Position", "Depth", "Cutoffs", "1st move", "Avg. index", "Quiescence 1st move", "Root best move was #" }, {}, {} };
 	double weightedFirst = 0, cutoffSum = 0;
 	for (const SweepPosition& entry : sweep) {
@@ -134,8 +137,7 @@ CheckResult checkMoveOrdering(Context& context) {
 	result.blocks.push_back(avgIndex);
 	result.blocks.push_back(spread);
 	result.blocks.push_back(table);
-	result.blocks.push_back(Note{ "A cutoff on the first move means the move ordering put a refutation first. Every extra move tried before the cutoff "
-		"is a whole subtree searched for nothing. Killer moves, a history heuristic and the hash move from a transposition table are the usual next steps." });
+	result.quickBlocks.push_back(spread);
 	result.status = overall >= 0.85 ? Status::PASS : (overall >= 0.7 ? Status::INFO : Status::WARN);
 	result.summary = formatPercent(overall) + " of all main-search cutoffs happen on the first move";
 	return result;
@@ -144,20 +146,28 @@ CheckResult checkMoveOrdering(Context& context) {
 CheckResult checkTreeShape(Context& context) {
 	CheckResult result;
 	const std::vector<SweepPosition>& sweep = context.sweep();
-	LineChart ebfChart{ "Effective branching factor", "nodes(depth) / nodes(depth − 1) · perfect alpha-beta ≈ √(legal moves)", "Depth", "", false, {} };
-	BarChart quiescenceShare{ "Quiescence share of the tree", "at depth " + std::to_string(REFERENCE_DEPTH) + " · tick = previous run", false, true, {}, ValueKind::PERCENT };
+	LineChart ebfChart{ "Effective branching factor", "nodes(depth) / nodes(depth − 1)", "Depth", "", false, {} };
+	BarChart quiescenceShare{ "Quiescence share of the tree", "depth " + std::to_string(REFERENCE_DEPTH), false, true, {}, ValueKind::PERCENT };
 	Table table{ "Tree shape at depth " + std::to_string(REFERENCE_DEPTH), { "Position", "Depth", "EBF", "Children per node", "Q-children per node", "Quiescence", "Seldepth", "Evals per node" }, {}, {} };
+	double ebfSum = 0;
+	int ebfCount = 0;
 	for (std::size_t index = 0; index < sweep.size(); ++index) {
 		const SweepPosition& entry = sweep[index];
 		const std::string name(entry.position->name);
 		LineSeries ebf{ name, {}, toneFor(index), false };
-		double lastEbf = 0;
+		double referenceEbf = 0;
 		for (std::size_t i = 1; i < entry.runs.size(); ++i) {
 			if (!entry.runs[i].completed || !entry.runs[i - 1].completed || entry.runs[i - 1].stats.totalNodes() == 0) continue;
-			lastEbf = static_cast<double>(entry.runs[i].stats.totalNodes()) / static_cast<double>(entry.runs[i - 1].stats.totalNodes());
-			ebf.points.push_back({ static_cast<double>(entry.runs[i].depth), lastEbf });
+			const double value = static_cast<double>(entry.runs[i].stats.totalNodes()) / static_cast<double>(entry.runs[i - 1].stats.totalNodes());
+			ebf.points.push_back({ static_cast<double>(entry.runs[i].depth), value });
+			if (entry.runs[i].depth == REFERENCE_DEPTH) referenceEbf = value;
 		}
 		ebfChart.series.push_back(ebf);
+		if (referenceEbf > 0) {
+			ebfSum += referenceEbf;
+			++ebfCount;
+			result.metrics.push_back({ "search.tree." + slug(name) + ".ebf", name + " effective branching factor", referenceEbf, "", true });
+		}
 		const SearchRun* run = referenceRun(entry);
 		if (!run) continue;
 		const ProbeStats& s = run->stats;
@@ -167,31 +177,84 @@ CheckResult checkTreeShape(Context& context) {
 		const double qChildren = s.quietInteriorNodes ? static_cast<double>(s.quietChildren) / static_cast<double>(s.quietInteriorNodes) : 0;
 		quiescenceShare.rows.push_back({ name, formatCount(static_cast<double>(s.quiescenceNodes)) + " of " + formatCount(total) + " nodes", qShare * 100, formatPercent(qShare), "search.tree." + slug(name) + ".qshare", Tone::GREY });
 		result.metrics.push_back({ "search.tree." + slug(name) + ".qshare", name + " quiescence share", qShare * 100, "%", true });
-		if (lastEbf > 0) result.metrics.push_back({ "search.tree." + slug(name) + ".ebf", name + " effective branching factor", lastEbf, "", true });
 		result.metrics.push_back({ "search.tree." + slug(name) + ".seldepth", name + " seldepth", static_cast<double>(s.selDepth), "plies", false });
-		table.rows.push_back({ name, std::to_string(run->depth), lastEbf > 0 ? formatFixed(lastEbf, 1) : "-", formatFixed(children, 1), formatFixed(qChildren, 1),
+		table.rows.push_back({ name, std::to_string(run->depth), referenceEbf > 0 ? formatFixed(referenceEbf, 1) : "-", formatFixed(children, 1), formatFixed(qChildren, 1),
 			formatPercent(qShare, 0), std::to_string(s.selDepth), formatFixed(static_cast<double>(s.evaluations) / total, 2) });
 		table.rowStatus.push_back(Status::INFO);
 	}
 	if (sweep.empty()) { result.status = Status::SKIPPED; result.summary = emptySweepSummary(); return result; }
+
+	//the one number: branching factor from depth 4 to 5, averaged over the positions that got there
+	const std::string pair = "depth " + std::to_string(REFERENCE_DEPTH - 1) + " → " + std::to_string(REFERENCE_DEPTH);
+	if (ebfCount) {
+		const double average = ebfSum / ebfCount;
+		result.metrics.push_back({ "search.tree.ebf", "Effective branching factor, average", average, "", true });
+		const Headline headline{ Status::INFO, "", { { "Effective branching factor", average, formatFixed(average, 2), "search.tree.ebf", ValueKind::DECIMAL, true },
+			{ "", 0, pair + ", average of " + std::to_string(ebfCount) + " positions", "", ValueKind::COUNT, true } } };
+		result.blocks.push_back(headline);
+		result.quickBlocks.push_back(headline);
+		result.summary = "effective branching factor " + formatFixed(average, 2) + " (" + pair + ", average)";
+	} else {
+		result.summary = "no position finished depth " + std::to_string(REFERENCE_DEPTH);
+	}
 	result.blocks.push_back(ebfChart);
 	result.blocks.push_back(quiescenceShare);
 	result.blocks.push_back(table);
-	result.blocks.push_back(Note{ "Children per node: moves actually searched at a node above the horizon before it returned (cutoffs make this small). "
-		"Seldepth: the deepest ply reached including quiescence. EBF jumps between odd and even depths are normal for alpha-beta." });
+	result.quickBlocks.push_back(ebfChart);
 	result.status = Status::INFO;
-	double ebfSum = 0; int ebfCount = 0;
-	for (const Metric& metric : result.metrics) if (metric.id.size() > 4 && metric.id.compare(metric.id.size() - 4, 4, ".ebf") == 0) { ebfSum += metric.value; ++ebfCount; }
-	result.summary = ebfCount ? "effective branching factor ~" + formatFixed(ebfSum / ebfCount, 1) + " at the deepest finished depths" : "not enough depths for a branching factor";
 	return result;
+}
+
+namespace {
+	//Searcher::orderMoves is private for now: once it is public (or Flight School is a friend), move ordering
+	//gets its own segment in the time split without any change here. Detected at compile time
+	template <typename S>
+	concept CanOrderMoves = requires(S searcher, MoveList& list, const Position& pos) { searcher.orderMoves(list, pos); };
+
+	template <typename S = Searcher>
+	std::optional<double> orderingNs(const MoveList& list, const Position& pos) {
+		if constexpr (CanOrderMoves<S>) {
+			if (list.count == 0) return 0.0;
+			S searcher;
+			MoveList copy = list;
+			const double withCopy = nanosecondsPerCall([&] { copy = list; searcher.orderMoves(copy, pos); sink(copy.moves[0]); }, 8);
+			const double copyOnly = nanosecondsPerCall([&] { copy = list; sink(copy.moves[copy.count - 1]); }, 4);
+			return std::max(0.0, withCopy - copyOnly);
+		} else {
+			(void)list; (void)pos;
+			return std::nullopt;
+		}
+	}
+
+	struct Segment { const char* id; const char* label; Tone tone; };
+	//Rest holds move ordering as long as it can't be measured on its own (Searcher::orderMoves is private)
+	constexpr const char* REST_WITH_ORDERING = "Move ordering + rest";
+	//order = order in the bars
+	constexpr Segment SEGMENTS[] = {
+		{ "eval", "Evaluation", Tone::GREY },
+		{ "ordering", "Move ordering", Tone::ORANGE },
+		{ "pseudo", "Pseudo-legal generation", Tone::BLUE },
+		{ "slider", "Slider attacks", Tone::RED },
+		{ "checktest", "Check tests", Tone::GREEN },
+		{ "make", "Make / unmake", Tone::LIGHT_BLUE },
+		{ "draw", "Draw checks", Tone::DARK_GREEN },
+		{ "probe", "Measuring (probe)", Tone::PURPLE },
+		{ "rest", "Rest", Tone::LIGHT_GREY },
+	};
+	constexpr std::size_t SEGMENT_COUNT = std::size(SEGMENTS);
 }
 
 CheckResult checkTimeSplit(Context& context) {
 	CheckResult result;
 	const std::vector<SweepPosition>& sweep = context.sweep();
-	StackChart chart{ "Where search time goes", "modelled: counted calls × measured cost per call, the rest is everything not measured separately", {} };
-	Table table{ "Model inputs", { "Position", "Depth", "Evaluations", "Full move lists", "Capture lists (min.)", "Moves made", "Measured", "Explained" }, {}, {} };
+	StackChart chart{ "Per position", "modelled, depth " + std::to_string(REFERENCE_DEPTH), {} };
+	Table table{ "Per position", { "Position", "Measured" }, {}, {} };
+	for (const Segment& segment : SEGMENTS) table.header.push_back(segment.label);
 	Evaluator evaluator;
+	bool orderingMeasured = true;
+	double shareSum[SEGMENT_COUNT] = {};
+	int positions = 0;
+
 	for (const SweepPosition& entry : sweep) {
 		const SearchRun* run = referenceRun(entry);
 		if (!run || run->ms < 1) continue;
@@ -199,40 +262,113 @@ CheckResult checkTimeSplit(Context& context) {
 		BoardState board = boardFromFen(entry.position->fen);
 		const Position pos = board.getPosition();
 		const ProbeStats& s = run->stats;
-		//costs measured on this position (deeper nodes look a bit different, good enough for a split)
-		const double evalNs = nanosecondsPerCall([&] { benchmarkSink += static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100); }, 10);
-		const double genNs = nanosecondsPerCall([&] { benchmarkSink += getPseudoLegalMovesInPosition(pos).count; }, 10);
-		const double captureNs = nanosecondsPerCall([&] { benchmarkSink += getPseudoLegalCapturesInPosition(pos).count; }, 10);
+		const Color us = pos.side_to_move;
+		const Bitboard own = pos.color_occupancy[us], enemy = pos.color_occupancy[!us];
+
+		//costs on this position (deeper nodes look a bit different, good enough for a split)
+		const double evalNs = nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100)); }, 8);
+		const double genNs = nanosecondsPerCall([&] { sink(getPseudoLegalMovesInPosition(pos).count); }, 8);
+		const double captureNs = nanosecondsPerCall([&] { sink(getPseudoLegalCapturesInPosition(pos).count); }, 8);
+		const double inCheckNs = nanosecondsPerCall([&] { sink(isInCheck(us, pos)); }, 4);
+		const double rookNs = nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) sink(getRookAttacks(sq, own, enemy)); }, 4) / 64;
+		const double bishopNs = nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) sink(getBishopAttacks(sq, own, enemy)); }, 4) / 64;
 		const MoveList pseudo = getPseudoLegalMovesInPosition(pos);
+		const MoveList captures = getPseudoLegalCapturesInPosition(pos);
 		double makeNs = 0;
 		if (pseudo.count) {
 			makeNs = nanosecondsPerCall([&] {
 				for (std::size_t i = 0; i < pseudo.count; ++i) { board.makeMove(pseudo.moves[i]); board.unmakeMove(); }
-			}, 10) / static_cast<double>(pseudo.count);
+			}, 8) / static_cast<double>(pseudo.count);
 		}
-		const double totalNs = run->ms * 1e6;
-		const double eval = static_cast<double>(s.evaluations) * evalNs;
-		const double gen = static_cast<double>(s.fullGenerations) * genNs + static_cast<double>(s.quietInteriorNodes) * captureNs;
-		const double make = static_cast<double>(s.totalNodes()) * makeNs;
-		const double rest = std::max(0.0, totalNs - eval - gen - make);
-		chart.rows.push_back({ std::string(entry.position->name), "depth " + std::to_string(run->depth), "eval " + formatPercent(eval / totalNs, 0),
-			{ { "Evaluation", eval, Tone::GREY }, { "Move generation", gen, Tone::BLUE }, { "Make / unmake", make, Tone::LIGHT_BLUE },
-			  { "Ordering, legality tests, rest", rest, Tone::RED } } });
-		result.metrics.push_back({ "search.split." + slug(entry.position->name) + ".eval", std::string(entry.position->name) + " eval share", eval / totalNs * 100, "%", false });
-		table.rows.push_back({ std::string(entry.position->name), std::to_string(run->depth), formatCount(static_cast<double>(s.evaluations)), formatCount(static_cast<double>(s.fullGenerations)),
-			formatCount(static_cast<double>(s.quietInteriorNodes)), formatCount(static_cast<double>(s.totalNodes())), formatTime(run->ms),
-			formatPercent(std::min(1.0, (eval + gen + make) / totalNs), 0) });
+		LegalMoveGenerator generator;
+		const MoveList legal = generator.generateLegalMovesInPosition(pos, board);
+		//draw rules are checked at every node above the horizon; the repetition scan grows with the line, a few plies deep is typical
+		BoardState drawBoard = board;
+		for (std::size_t i = 0; i < std::min<std::size_t>(legal.count, 4) && i < 4; ++i) {
+			const Position before = drawBoard.getPosition();
+			const MoveList moves = generator.generateLegalMovesInPosition(before, drawBoard);
+			if (!moves.count) break;
+			drawBoard.makeMove(moves.moves[0]);
+		}
+		const double drawNs = nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(drawBoard.getDrawStatus().reason)); }, 4);
+		//what the probe itself adds per node (enter + leave), so it isn't blamed on the engine
+		const double probeNs = [&] {
+			SearchProbe probe(64, Clock::now() + std::chrono::hours(1), nullptr);
+			const SearchInfo info{ 3, 1, -1.0f, 1.0f, std::nullopt };
+			return nanosecondsPerCall([&] { probe.enterNode(0, info); probe.leaveNode(0.0f); }, 4);
+		}();
+		const std::optional<double> orderFull = orderingNs(pseudo, pos);
+		const std::optional<double> orderCaptures = orderingNs(captures, pos);
+		if (!orderFull) orderingMeasured = false;
+
+		//one slider lookup per bishop and rook, two per queen; every check test does one of each
+		const double rooks = BB::popCount(pos.pieces[us][ROOK] | pos.pieces[us][QUEEN]);
+		const double bishops = BB::popCount(pos.pieces[us][BISHOP] | pos.pieces[us][QUEEN]);
+		const double sliderPerList = rooks * rookNs + bishops * bishopNs;
+		const double fullLists = static_cast<double>(s.fullGenerations);
+		const double captureLists = static_cast<double>(s.quietInteriorNodes);	//at least these generated captures
+		//moves tried = legal moves entered + the illegal ones the observer never sees
+		const double illegalFactor = legal.count ? std::clamp(static_cast<double>(pseudo.count) / static_cast<double>(legal.count), 1.0, 3.0) : 1.0;
+		const double tried = static_cast<double>(s.totalNodes()) * illegalFactor;
+
+		double ns[SEGMENT_COUNT] = {};
+		ns[0] = static_cast<double>(s.evaluations) * evalNs;
+		ns[1] = orderFull ? fullLists * *orderFull + captureLists * orderCaptures.value_or(0) : 0;
+		ns[2] = fullLists * std::max(0.0, genNs - sliderPerList) + captureLists * std::max(0.0, captureNs - sliderPerList);
+		ns[3] = (fullLists + captureLists) * sliderPerList + tried * (rookNs + bishopNs);
+		ns[4] = tried * std::max(0.0, inCheckNs - rookNs - bishopNs);
+		ns[5] = tried * makeNs;
+		ns[6] = fullLists * drawNs;
+		ns[7] = static_cast<double>(s.totalNodes()) * probeNs;
+		const double measured = run->ms * 1e6;
+		double modelled = 0;
+		for (std::size_t i = 0; i + 1 < SEGMENT_COUNT; ++i) modelled += ns[i];
+		ns[SEGMENT_COUNT - 1] = std::max(0.0, measured - modelled);
+		const double whole = std::max(measured, modelled);	//the model can overshoot a little, never show more than 100%
+
+		StackRow row{ std::string(entry.position->name), "depth " + std::to_string(run->depth), formatTime(run->ms), {} };
+		std::vector<std::string> cells = { std::string(entry.position->name), formatTime(run->ms) };
+		for (std::size_t i = 0; i < SEGMENT_COUNT; ++i) {
+			const double share = ns[i] / whole;
+			shareSum[i] += share;
+			if (i == 1 && !orderFull) { cells.push_back("-"); continue; }
+			const char* label = (i == SEGMENT_COUNT - 1 && !orderFull) ? REST_WITH_ORDERING : SEGMENTS[i].label;
+			row.segments.push_back({ label, ns[i], SEGMENTS[i].tone });
+			cells.push_back(formatPercent(share, 0));
+			result.metrics.push_back({ "search.split." + slug(entry.position->name) + "." + SEGMENTS[i].id, std::string(entry.position->name) + " " + SEGMENTS[i].label + " share", share * 100, "%", true });
+		}
+		chart.rows.push_back(row);
+		table.rows.push_back(cells);
 		table.rowStatus.push_back(Status::INFO);
+		++positions;
 	}
-	if (chart.rows.empty()) { result.status = Status::SKIPPED; result.summary = emptySweepSummary(); return result; }
+	if (!positions) { result.status = Status::SKIPPED; result.summary = emptySweepSummary(); return result; }
+
+	//one line: the average share of every stage
+	Headline averages{ Status::INFO, "Average:", {} };
+	std::string summary;
+	for (std::size_t i = 0; i < SEGMENT_COUNT; ++i) {
+		if (i == 1 && !orderingMeasured) continue;
+		const double share = shareSum[i] / positions;
+		const std::string id = std::string("search.split.avg.") + SEGMENTS[i].id;
+		const std::string label = (i == SEGMENT_COUNT - 1 && !orderingMeasured) ? REST_WITH_ORDERING : SEGMENTS[i].label;
+		averages.figures.push_back({ label, share * 100, formatPercent(share, 0), id, ValueKind::PERCENT, true });
+		result.metrics.push_back({ id, std::string("Average ") + SEGMENTS[i].label + " share", share * 100, "%", true });
+		summary += (summary.empty() ? "" : ", ") + formatPercent(share, 0) + " " + label;
+	}
+	if (!orderingMeasured) {	//no empty column
+		table.header.back() = REST_WITH_ORDERING;
+		table.header.erase(table.header.begin() + 3);
+		for (std::vector<std::string>& cells : table.rows) cells.erase(cells.begin() + 3);
+	}
+	table.title = "Share of measured time";
+	result.blocks.push_back(averages);
 	result.blocks.push_back(chart);
 	result.blocks.push_back(table);
-	result.blocks.push_back(Note{ "The red part is mostly move ordering (givesCheck copies the position for every move) and the legality test on pseudo-legal moves "
-		"(make, check test, unmake for moves that turn out illegal). A profiler gives the exact split; this is the quick version that runs every time." });
+	result.quickBlocks.push_back(averages);
+	result.quickBlocks.push_back(chart);
 	result.status = Status::INFO;
-	double evalShare = 0;
-	for (const Metric& metric : result.metrics) evalShare += metric.value;
-	result.summary = "evaluation is ~" + formatFixed(evalShare / static_cast<double>(result.metrics.size()), 0) + "% of search time, the rest is the tree itself";
+	result.summary = summary;
 	return result;
 }
 
@@ -262,8 +398,6 @@ CheckResult checkDeterminism(Context& context) {
 		table.rowStatus.push_back(same ? Status::PASS : Status::FAIL);
 	}
 	result.blocks.push_back(table);
-	result.blocks.push_back(Note{ "A search must give the same answer for the same input. Uninitialised variables or state leaking between searches show up here first; "
-		"once there is a transposition table, clear it between the two runs." });
 	result.status = differences ? Status::FAIL : Status::PASS;
 	result.summary = differences ? std::to_string(differences) + " searches gave different results the second time" : "repeated searches are identical";
 	return result;

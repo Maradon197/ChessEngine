@@ -77,6 +77,11 @@ const std::vector<CheckInfo>& listChecks() {
 	return infos;
 }
 
+const std::set<std::string>& quickChecks() {
+	static const std::set<std::string> ids = { "movegen.perft", "movegen.speed", "search.ordering", "search.tree", "search.split" };
+	return ids;
+}
+
 std::vector<std::string> listCategories() {
 	std::vector<std::string> out;
 	for (const CheckInfo& info : listChecks())
@@ -98,10 +103,12 @@ RunOutput run(const Options& options) {
 	info.searchTimeCapMs = options.searchTimeCapMs;
 	info.maxSearchDepth = options.maxSearchDepth;
 	info.quiescenceDepth = options.quiescenceDepth;
+	info.quick = options.quick;
 
 	std::vector<const CheckEntry*> chosen;
 	for (const CheckEntry& entry : registry()) {
-		const bool wanted = options.checks.empty() ? entry.info.defaultOn : options.checks.count(entry.info.id) > 0;
+		const bool wanted = options.quick ? quickChecks().count(entry.info.id) > 0
+			: (options.checks.empty() ? entry.info.defaultOn : options.checks.count(entry.info.id) > 0);
 		if (wanted) chosen.push_back(&entry);
 	}
 

@@ -6,6 +6,8 @@ and writes a report with charts (`report.html`) plus the same content as tables 
 ## Running it
 
 From the GUI: **Flight School** in the toolbar. Tick categories or single checks, set the time cap, click **Launch**.
+**Quick test** runs a fixed short set instead (perft, perft speed, move ordering, tree shape, where time goes) and
+writes a one-page `quick.html`; it isn't compared with earlier runs and doesn't enter the history.
 The report opens in the browser when the run is done. Reports go to `%APPDATA%/ChessEngineGUI/flight-school`
 (**Reports folder** button). Closing the dialog doesn't stop a run, quitting the app does.
 
@@ -14,6 +16,7 @@ From the command line (build the `flightschool` target, no Qt needed):
 ```
 flightschool                          all checks, reports in ./flight-school-reports
 flightschool --list                   all checks with their ids
+flightschool --quick                  the quick report only
 flightschool --only search,movegen.perft
 flightschool --cap 5000 --depth 10 --qdepth 6 --out "%APPDATA%/ChessEngineGUI/flight-school"
 ```
@@ -25,8 +28,9 @@ meaningless (the report warns about it).
 
 ```
 <report folder>/
-  latest.html, latest.md          the newest report
-  2026-11-29_18-30-12/            one folder per run
+  latest.html, latest.md          the newest full report
+  latest-quick.html, .md          the newest quick report
+  2026-11-29_18-30-12/            one folder per run (…-quick for quick runs)
   history/2026-11-29_18-30-12.tsv the run's metrics
 ```
 
@@ -53,7 +57,7 @@ GUI and the command line if you want one history (`--out`).
 | Search | Depth and time | Time and nodes per depth until the time cap |
 | | Move ordering | First-move cutoff rate, moves tried until a cutoff (at depth 5) |
 | | Tree shape | Effective branching factor, quiescence share, seldepth |
-| | Where time goes | Modelled split: evaluation, move generation, make/unmake, rest |
+| | Where time goes | Modelled split: evaluation, move ordering, pseudo-legal generation, slider attacks, check tests, make/unmake, draw checks, the probe itself, rest |
 | | Determinism | Same search twice, same result |
 | Tactics | Tactics suite | Mates, forks, hanging and poisoned material: found, at which depth |
 | | Mate scores | Mate distance in the score, stalemate = 0, game over at the root |
@@ -64,6 +68,11 @@ No engine code was changed for this. The searcher already reports every move it 
 `SearchObserver`; Flight School's `SearchProbe` (Internal.cpp) counts nodes, evaluations, cutoffs and their move
 index from that. `searchPosition` can't be stopped yet, so the probe is also the time limit: it throws out of
 `enterNode` once the cap has passed, which unwinds the search, and that Searcher is thrown away.
+
+The time split multiplies counted calls with the cost per call measured on each position. Slider attacks are the
+rook and bishop lookups of move generation and of the check tests (move ordering keeps its own). Move ordering only
+gets a segment when `Searcher::orderMoves` is callable from outside (public, or a friend): Flight School detects that
+at compile time, until then the last segment is "Move ordering + rest".
 
 Note for `SearchObserver` users: `leaveNode(score)` gets the score **from the parent's view** (already negated).
 

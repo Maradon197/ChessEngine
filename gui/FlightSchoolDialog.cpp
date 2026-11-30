@@ -105,11 +105,14 @@ FlightSchoolDialog::FlightSchoolDialog(int quiescenceDepth, QWidget* parent) : Q
 	auto* buttons = new QHBoxLayout();
 	folderButton = new QPushButton(tr("Reports folder"), this);
 	reportButton = new QPushButton(tr("Open report"), this);
+	quickButton = new QPushButton(tr("Quick test"), this);
+	quickButton->setToolTip(tr("Short report: perft, move ordering, tree shape, where time goes (the ticks above don't matter)"));
 	launchButton = new QPushButton(tr("Launch"), this);
 	launchButton->setDefault(true);
 	buttons->addWidget(folderButton);
 	buttons->addStretch(1);
 	buttons->addWidget(reportButton);
+	buttons->addWidget(quickButton);
 	buttons->addWidget(launchButton);
 	layout->addLayout(buttons);
 
@@ -126,9 +129,10 @@ FlightSchoolDialog::FlightSchoolDialog(int quiescenceDepth, QWidget* parent) : Q
 			launchButton->setEnabled(false);
 			statusLabel->setText(tr("Stopping after the current step..."));
 		} else {
-			launch();
+			launch(false);
 		}
 	});
+	connect(quickButton, &QPushButton::clicked, this, [this] { launch(true); });
 	connect(reportButton, &QPushButton::clicked, this, [this] {
 		if (!lastReport.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(lastReport));
 	});
@@ -166,11 +170,12 @@ void FlightSchoolDialog::setRunning(bool isRunning) {
 	quiescenceBox->setEnabled(!isRunning);
 	progress->setVisible(isRunning);
 	launchButton->setText(isRunning ? tr("Cancel") : tr("Launch"));
+	quickButton->setEnabled(!isRunning);
 	launchButton->setEnabled(true);
 	if (!isRunning) updateLaunchButton();
 }
 
-void FlightSchoolDialog::launch() {
+void FlightSchoolDialog::launch(bool quick) {
 	if (worker.joinable()) worker.join();	//the previous run is over already
 	saveSettings();
 
@@ -181,7 +186,7 @@ void FlightSchoolDialog::launch() {
 			if (category->child(i)->checkState(0) == Qt::Checked)
 				checks.insert(category->child(i)->data(0, ID_ROLE).toString().toStdString());
 	}
-	if (checks.empty()) return;
+	if (checks.empty() && !quick) return;
 
 	const long long capMs = static_cast<long long>(capBox->value() * 1000);
 	const int depth = depthBox->value();
@@ -195,9 +200,10 @@ void FlightSchoolDialog::launch() {
 	statusLabel->setText(tr("Taking off..."));
 
 	QPointer<FlightSchoolDialog> self(this);
-	worker = std::thread([this, self, checks, capMs, depth, quiescence, root] {
+	worker = std::thread([this, self, checks, quick, capMs, depth, quiescence, root] {
 		flightschool::Options options;
 		options.checks = checks;
+		options.quick = quick;
 		options.searchTimeCapMs = capMs;
 		options.maxSearchDepth = depth;
 		options.quiescenceDepth = quiescence;

@@ -14,7 +14,7 @@ namespace flightschool {
 enum class Status { PASS, WARN, FAIL, INFO, SKIPPED };
 
 //palette slots, the report maps them to colors
-enum class Tone { BLUE, LIGHT_BLUE, RED, GREEN, DARK_GREEN, GREY, LIGHT_GREY, ORANGE };
+enum class Tone { BLUE, LIGHT_BLUE, RED, GREEN, DARK_GREEN, GREY, LIGHT_GREY, ORANGE, PURPLE };
 
 //a number that is remembered between runs, so the next report can show "was ..."
 struct Metric {
@@ -77,9 +77,25 @@ struct Table {
 	std::vector<Status> rowStatus;	//optional, one per row: tints the row
 };
 
-struct Note { std::string text; };
+struct Note { std::string text; };	//plain data text, e.g. a list of names
 
-using Block = std::variant<BarChart, StackChart, LineChart, Table, Note>;
+//one line with a few numbers, e.g. "✓ all 26 perft counts match · 26.05M leaf nodes/s"
+//consecutive headlines of one category are drawn in the same line
+struct Figure {
+	std::string label;		//"Evaluation", may be empty
+	double value = 0;
+	std::string display;	//"17%"
+	std::string metricId;	//for "was ...", empty = none
+	ValueKind kind = ValueKind::COUNT;
+	bool lowerIsBetter = true;
+};
+struct Headline {
+	Status status = Status::INFO;	//PASS / FAIL get a ✓ / ✗ in front
+	std::string text;
+	std::vector<Figure> figures;
+};
+
+using Block = std::variant<BarChart, StackChart, LineChart, Table, Note, Headline>;
 
 struct CheckResult {
 	std::string id;
@@ -88,6 +104,7 @@ struct CheckResult {
 	Status status = Status::INFO;
 	std::string summary;	//one line, shown next to the status
 	std::vector<Block> blocks;
+	std::vector<Block> quickBlocks;	//what the quick report shows of this check (only checks in the quick set fill it)
 	std::vector<Metric> metrics;
 	double seconds = 0;		//how long the check took
 };
@@ -103,6 +120,7 @@ struct RunInfo {
 	double totalSeconds = 0;
 	bool cancelled = false;
 	std::string previousRun;	//stamp of the run the ticks come from, empty = none
+	bool quick = false;			//the quick report
 };
 
 std::string statusName(Status status);

@@ -243,7 +243,7 @@ double Context::evalNanoseconds() {
 	int count = 0;
 	for (const TestPosition& position : getTestPositions()) {
 		const Position pos = boardFromFen(position.fen).getPosition();
-		total += nanosecondsPerCall([&] { benchmarkSink += static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100); }, 15);
+		total += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100)); }, 15);
 		++count;
 	}
 	evalNsCache = total / count;

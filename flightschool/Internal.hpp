@@ -40,6 +40,7 @@ double millisecondsSince(Clock::time_point start);
 double nanosecondsPerCall(const std::function<void()>& body, double minMs = 40);
 
 inline volatile std::uint64_t benchmarkSink = 0;	//results go here so the optimizer can't drop the work
+inline void sink(std::uint64_t value) { benchmarkSink = benchmarkSink + value; }	//(+= on a volatile is deprecated)
 
 //---------------------------------------------------------------- boards
 BoardState boardFromFen(std::string_view fen);	//throws std::runtime_error for a broken FEN

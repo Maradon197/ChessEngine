@@ -13,13 +13,13 @@ namespace flightschool {
 CheckResult checkEvalSpeed(Context& context) {
 	CheckResult result;
 	Evaluator evaluator;
-	BarChart chart{ "Evaluator::overallScore per call", "bar = now, tick = previous run", false, true, {}, ValueKind::NANOSECONDS };
+	BarChart chart{ "Evaluator::overallScore per call", "", false, true, {}, ValueKind::NANOSECONDS };
 	double sum = 0;
 	int count = 0;
 	for (const TestPosition& position : getTestPositions()) {
 		if (context.cancelled()) break;
 		const Position pos = boardFromFen(position.fen).getPosition();
-		const double ns = nanosecondsPerCall([&] { benchmarkSink += static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100); }, 25);
+		const double ns = nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(evaluator.overallScore(pos) * 100)); }, 25);
 		const std::string id = "eval.ns." + slug(position.name);
 		chart.rows.push_back({ std::string(position.name), BB::popCount(pos.total_occupancy) > 0 ? std::to_string(BB::popCount(pos.total_occupancy)) + " pieces" : "",
 			ns, formatNs(ns), id, Tone::GREY });
@@ -60,8 +60,6 @@ CheckResult checkEvalSymmetry(Context& context) {
 	result.status = asymmetric ? Status::FAIL : Status::PASS;
 	result.summary = asymmetric ? std::to_string(asymmetric) + " of " + std::to_string(positions.size()) + " positions score differently for the other colour (worst gap " + formatFixed(worst, 2) + " pawns)"
 		: "all " + std::to_string(positions.size()) + " positions score the same with colours swapped";
-	result.blocks.push_back(Note{ "Each position is flipped vertically with colours swapped. The evaluator returns the side to move's view, "
-		"so both must get the same score; a gap means a table or term treats white and black differently." });
 	if (!table.rows.empty()) result.blocks.push_back(table);
 	return result;
 }
@@ -129,7 +127,7 @@ CheckResult checkPrinciples(Context& context) {
 		//timing on a handful of positions is enough
 		for (std::size_t i = positions.size() - getTestPositions().size(); i < positions.size(); ++i) {
 			const EvalContext evalContext{ positions[i] };
-			row.ns += nanosecondsPerCall([&] { benchmarkSink += static_cast<std::uint64_t>(principle.calculateScore(evalContext) * 1000); }, 2);
+			row.ns += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(principle.calculateScore(evalContext) * 1000)); }, 2);
 		}
 		row.ns /= static_cast<double>(getTestPositions().size());
 		totalNs += row.ns;
@@ -138,7 +136,7 @@ CheckResult checkPrinciples(Context& context) {
 		rows.push_back(row);
 	}
 
-	BarChart chart{ "Cost per principle", "only principles whose value changes between positions, the others are still stubs", true, true, {}, ValueKind::NANOSECONDS };
+	BarChart chart{ "Cost per principle", "implemented principles · log scale", true, true, {}, ValueKind::NANOSECONDS };
 	Table table{ "Implemented principles", { "Principle", "Range seen", "Cost" }, {}, {} };
 	std::string stubs;
 	int stubCount = 0;
@@ -156,7 +154,7 @@ CheckResult checkPrinciples(Context& context) {
 	}
 	if (!chart.rows.empty()) result.blocks.push_back(chart);
 	if (!table.rows.empty()) result.blocks.push_back(table);
-	if (stubCount) result.blocks.push_back(Note{ std::to_string(stubCount) + " principles return the same value everywhere (stubs so far): " + stubs });
+	if (stubCount) result.blocks.push_back(Note{ std::to_string(stubCount) + " stubs (same value everywhere): " + stubs });
 	result.metrics.push_back({ "eval.principles.implemented", "Principles with varying output", static_cast<double>(varying), "", false });
 	result.metrics.push_back({ "eval.principles.ns.total", "All principles, one position", totalNs, "ns", true });
 	result.status = broken ? Status::FAIL : Status::INFO;

@@ -31,7 +31,7 @@ protected:
 	void closeEvent(QCloseEvent* event) override;
 
 private:
-	void launch();
+	void launch(bool quick);	//quick: the short report, ignores the ticked checks
 	void finished(const QString& htmlPath, int failed, int warned, bool cancelled);
 	void setRunning(bool running);
 	void saveSettings() const;
@@ -45,6 +45,7 @@ private:
 	QProgressBar* progress = nullptr;
 	QLabel* statusLabel = nullptr;
 	QPushButton* launchButton = nullptr;
+	QPushButton* quickButton = nullptr;
 	QPushButton* reportButton = nullptr;
 	QPushButton* folderButton = nullptr;
 

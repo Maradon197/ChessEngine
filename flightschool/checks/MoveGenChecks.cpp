@@ -48,6 +48,7 @@ CheckResult checkPerft(Context& context) {
 	CheckResult result;
 	Table table{ "Perft results", { "Position", "Depth", "Expected", "Counted", "Time" }, {}, {} };
 	int failures = 0, runs = 0;
+	std::string firstFailure;
 	for (const TestPosition& position : getTestPositions()) {
 		if (position.perft.empty()) continue;
 		double lastMs = 0;
@@ -68,7 +69,8 @@ CheckResult checkPerft(Context& context) {
 			lastMs = millisecondsSince(start);
 			const bool ok = nodes == position.perft[index];
 			++runs;
-			if (!ok) ++failures;
+			if (!ok && failures++ == 0)
+				firstFailure = std::string(position.name) + " depth " + std::to_string(depth) + ": expected " + std::to_string(position.perft[index]) + ", counted " + std::to_string(nodes);
 			table.rows.push_back({ std::string(position.name), std::to_string(depth), std::to_string(position.perft[index]), std::to_string(nodes), formatTime(lastMs) });
 			table.rowStatus.push_back(ok ? Status::PASS : Status::FAIL);
 			if (!ok) break;	//deeper depths are wrong as well
@@ -78,13 +80,15 @@ CheckResult checkPerft(Context& context) {
 	result.summary = failures ? std::to_string(failures) + " of " + std::to_string(runs) + " perft counts are wrong"
 		: "all " + std::to_string(runs) + " perft counts match";
 	result.blocks.push_back(table);
+	result.quickBlocks.push_back(Headline{ failures ? Status::FAIL : Status::PASS,
+		failures ? firstFailure + (failures > 1 ? " (+" + std::to_string(failures - 1) + " more)" : "") : "all " + std::to_string(runs) + " perft counts match", {} });
 	result.metrics.push_back({ "movegen.perft.failures", "Wrong perft counts", static_cast<double>(failures), "", true });
 	return result;
 }
 
 CheckResult checkPerftSpeed(Context& context) {
 	CheckResult result;
-	BarChart chart{ "Perft speed", "leaf nodes per second, bulk counted (the last ply only generates moves)", false, false, {}, ValueKind::PER_SECOND };
+	BarChart chart{ "Perft speed", "leaf nodes per second, bulk counted", false, false, {}, ValueKind::PER_SECOND };
 	double sum = 0;
 	int count = 0;
 	for (const TestPosition& position : getTestPositions()) {
@@ -115,6 +119,7 @@ CheckResult checkPerftSpeed(Context& context) {
 		const double average = sum / count;
 		result.metrics.push_back({ "movegen.nps.average", "Average perft speed", average, "nodes/s", false });
 		result.summary = "average " + formatCount(average) + " leaf nodes per second";
+		result.quickBlocks.push_back(Headline{ Status::INFO, "", { { "", average, formatCount(average) + " leaf nodes/s", "", ValueKind::PER_SECOND, false } } });
 	}
 	result.status = Status::INFO;
 	result.blocks.push_back(chart);
@@ -151,22 +156,22 @@ CheckResult checkMovegenComponents(Context& context) {
 		const Color us = pos.side_to_move;
 		const Bitboard own = pos.color_occupancy[us], enemy = pos.color_occupancy[!us];
 
-		components[0].ns += nanosecondsPerCall([&] { benchmarkSink += generator.generateLegalMovesInPosition(pos, board).count; }, 20);
-		components[1].ns += nanosecondsPerCall([&] { benchmarkSink += getPseudoLegalMovesInPosition(pos).count; }, 20);
-		components[2].ns += nanosecondsPerCall([&] { benchmarkSink += getPseudoLegalCapturesInPosition(pos).count; }, 20);
+		components[0].ns += nanosecondsPerCall([&] { sink(generator.generateLegalMovesInPosition(pos, board).count); }, 20);
+		components[1].ns += nanosecondsPerCall([&] { sink(getPseudoLegalMovesInPosition(pos).count); }, 20);
+		components[2].ns += nanosecondsPerCall([&] { sink(getPseudoLegalCapturesInPosition(pos).count); }, 20);
 		if (legal.count) {
 			components[3].ns += nanosecondsPerCall([&] {
 				for (std::size_t i = 0; i < legal.count; ++i) { board.makeMove(legal.moves[i]); board.unmakeMove(); }
-				benchmarkSink += board.getPosition().total_occupancy;
+				sink(board.getPosition().total_occupancy);
 			}, 20) / static_cast<double>(legal.count);
 		}
-		components[4].ns += nanosecondsPerCall([&] { benchmarkSink += isInCheck(us, pos); }, 10);
-		components[5].ns += nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) benchmarkSink += isSquareAttacked(sq, !us, pos); }, 10) / 64;
-		components[6].ns += nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) benchmarkSink += attackersToSquare(sq, !us, pos); }, 10) / 64;
-		components[7].ns += nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) benchmarkSink += getRookAttacks(sq, own, enemy) ^ getBishopAttacks(sq, own, enemy); }, 10) / 64;
+		components[4].ns += nanosecondsPerCall([&] { sink(isInCheck(us, pos)); }, 10);
+		components[5].ns += nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) sink(isSquareAttacked(sq, !us, pos)); }, 10) / 64;
+		components[6].ns += nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) sink(attackersToSquare(sq, !us, pos)); }, 10) / 64;
+		components[7].ns += nanosecondsPerCall([&] { for (Square sq = 0; sq < 64; ++sq) sink(getRookAttacks(sq, own, enemy) ^ getBishopAttacks(sq, own, enemy)); }, 10) / 64;
 	}
 	const double n = static_cast<double>(positions.size());
-	BarChart chart{ "Cost per call", "averaged over the " + std::to_string(positions.size()) + " library positions · bar = now, tick = previous run", true, true, {}, ValueKind::NANOSECONDS };
+	BarChart chart{ "Cost per call", "averaged over " + std::to_string(positions.size()) + " positions · log scale", true, true, {}, ValueKind::NANOSECONDS };
 	for (Component& component : components) {
 		component.ns /= n;
 		const std::string id = "movegen.ns." + component.id;
@@ -176,12 +181,12 @@ CheckResult checkMovegenComponents(Context& context) {
 	}
 	result.blocks.push_back(chart);
 
-	//how much of a legal move list is the legality test?
-	const double legality = components[0].ns - components[1].ns;
-	const double share = components[0].ns > 0 ? legality / components[0].ns : 0;
-	result.blocks.push_back(Note{ "A legal move list costs " + formatNs(components[0].ns) + ", " + formatPercent(share, 0)
-		+ " of that is the legality test (make, check test, unmake per pseudo-legal move). With ~" + formatFixed(movesPerList / n, 0)
-		+ " pseudo-legal moves per position, one move costs ~" + formatNs(components[1].ns / std::max(1.0, movesPerList / n)) + " to generate." });
+	//the legality test is what a legal list costs on top of the pseudo-legal one
+	const double legality = std::max(0.0, components[0].ns - components[1].ns);
+	std::get<BarChart>(result.blocks.back()).rows.insert(std::get<BarChart>(result.blocks.back()).rows.begin() + 2,
+		BarRow{ "Legality test", "legal list − pseudo-legal list", legality, formatNs(legality), "movegen.ns.legality", Tone::LIGHT_BLUE });
+	result.metrics.push_back({ "movegen.ns.legality", "Legality test per list", legality, "ns", true });
+	(void)movesPerList;
 	result.status = Status::INFO;
 	result.summary = "pseudo-legal list " + formatNs(components[1].ns) + ", legal list " + formatNs(components[0].ns) + ", make+unmake " + formatNs(components[3].ns);
 	return result;

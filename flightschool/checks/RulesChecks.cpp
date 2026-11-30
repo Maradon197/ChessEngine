@@ -73,8 +73,6 @@ CheckResult checkMakeUnmake(Context& context) {
 	result.status = errors ? Status::FAIL : Status::PASS;
 	result.summary = errors ? std::to_string(errors) + " errors, first: " + firstError
 		: formatCount(static_cast<double>(moves)) + " moves made and unmade in " + std::to_string(GAMES) + " random games, board always consistent";
-	result.blocks.push_back(Note{ "Each position of a random game: every legal move is made, the board invariants are checked "
-		"(one king each, no overlapping pieces, occupancies in sync, no pawns on the back ranks), and unmake must restore the position bit for bit." });
 	return result;
 }
 
@@ -145,7 +143,6 @@ CheckResult checkFenRoundTrip(Context&) {
 	result.status = wrong ? Status::FAIL : Status::PASS;
 	result.summary = wrong ? std::to_string(wrong) + " FENs don't survive parse → build, e.g. " + example
 		: "all " + std::to_string(count) + " FENs survive parse → build and mirroring twice";
-	result.blocks.push_back(Note{ "Tests Flight School's own FEN code: everything else here relies on it." });
 	return result;
 }
 
