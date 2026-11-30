@@ -3,18 +3,23 @@
 
 #include <vector>
 
+#include <QString>
+
 #include <QMainWindow>
 
+#include "DataTypes.hpp"
 #include "GuiTypes.hpp"
+#include "PlayView.hpp"
 
 class AnalysisSidebar;
 class FlightSchoolDialog;
+class GameLibrary;
+class GameListSidebar;
 class BoardWidget;
 class Doorman;
 class KeyBindings;
 class ModeSwitch;
 class MoveTreeOverlay;
-class PlayView;
 class PrincipleDrawer;
 class QBoxLayout;
 class QLabel;
@@ -51,12 +56,22 @@ public:
 	int getAnalysisQuiescenceDepth() const;
 	bool isEngineArrowShown() const;	//analysis: the engine draws its best move
 
+	//saved games and the play view's game
+	GameLibrary& getGameLibrary() const;
+	void setCurrentGame(const QString& path);	//marked in the game list, empty for none
+	PlayView::GameState getPlayGameState() const;
+	Color getPlayUserColor() const;
+	void showPlayGameOver(GameStatus status);
+
 signals:
 	void viewModeChanged(ViewMode mode);
 	void analysisDepthChanged(int depth);
 	void analysisQuiescenceDepthChanged(int depth);
 	void engineArrowShownChanged(bool shown);
 	void searchLineChosen(NodeId origin, const std::vector<Move>& moves);	//clicked in the search window: play these from origin
+	void gameChosen(const QString& path);	//from the game list: load it into the analysis
+	void gameSaveRequested();	//analysis: store the moves up to the shown position
+	void newGameRequested(Color userColor);	//play view: back to the start, the user plays this side
 
 protected:
 	void changeEvent(QEvent* event) override;
@@ -87,6 +102,8 @@ private:
 	QToolButton* tutorialButton = nullptr;
 	TutorialOverlay* tutorial = nullptr;
 	SearchWindow* searchWindow = nullptr;
+	GameLibrary* gameLibrary = nullptr;
+	GameListSidebar* gameList = nullptr;
 
 	ViewMode viewMode = ViewMode::ANALYSIS;
 	bool focusMode = false;

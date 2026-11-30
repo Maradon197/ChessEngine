@@ -13,11 +13,14 @@
 #include "BoardWidget.hpp"
 #include "Doorman.hpp"
 #include "FlightSchoolDialog.hpp"
+#include "GameLibrary.hpp"
+#include "GameListSidebar.hpp"
 #include "KeyBindings.hpp"
 #include "ModeSwitch.hpp"
 #include "MoveTreeOverlay.hpp"
 #include "PlayView.hpp"
 #include "PrincipleDrawer.hpp"
+#include "RheaVersion.hpp"
 #include "SearchWindow.hpp"
 #include "ToolBarWidget.hpp"
 #include "TutorialOverlay.hpp"
@@ -30,7 +33,7 @@ constexpr int FADE_DURATION = 170;
 
 MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	: QMainWindow(parent) {
-	setWindowTitle(tr("Chess Engine GUI"));
+	setWindowTitle(tr("Chess Engine GUI · %1").arg(QString::fromStdString(rhea::getFullName())));
 	resize(1400, 900);
 
 	keyBindings = new KeyBindings(*this);
@@ -65,6 +68,9 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	analysisLayout = new QHBoxLayout(analysisView);
 	analysisLayout->setContentsMargins(8, 8, 8, 8);
 	analysisLayout->setSpacing(0);
+	gameLibrary = new GameLibrary(this);
+	gameList = new GameListSidebar(*gameLibrary, *keyBindings, analysisView);
+	analysisLayout->addWidget(gameList);
 	board = new BoardWidget(doorman, analysisView);
 	analysisLayout->addWidget(board, 1);
 	sidebar = new AnalysisSidebar(doorman, *keyBindings, analysisView);
@@ -125,6 +131,11 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 
 	connect(modeSwitch, &ModeSwitch::modeRequested, this, &MainWindow::setViewMode);
 	connect(playView, &PlayView::focusModeRequested, this, &MainWindow::setFocusMode);
+	connect(playView, &PlayView::newGameRequested, this, &MainWindow::newGameRequested);
+	connect(playView, &PlayView::analysisRequested, this, [this] { setViewMode(ViewMode::ANALYSIS); });
+	connect(gameList, &GameListSidebar::gameChosen, this, &MainWindow::gameChosen);
+	connect(gameList, &GameListSidebar::saveRequested, this, &MainWindow::gameSaveRequested);
+	gameList->setSaveShown(true);
 	connect(keyBindings, &KeyBindings::pressed, this, [this](KeyAction action) {
 		switch (action) {
 			case KeyAction::SWITCH_MODE:
@@ -175,6 +186,26 @@ bool MainWindow::isEngineArrowShown() const {
 	return sidebar->isEngineArrowShown();
 }
 
+GameLibrary& MainWindow::getGameLibrary() const {
+	return *gameLibrary;
+}
+
+void MainWindow::setCurrentGame(const QString& path) {
+	gameList->setCurrentGame(path);
+}
+
+PlayView::GameState MainWindow::getPlayGameState() const {
+	return playView->getGameState();
+}
+
+Color MainWindow::getPlayUserColor() const {
+	return playView->getUserColor();
+}
+
+void MainWindow::showPlayGameOver(GameStatus status) {
+	playView->showGameOver(status);
+}
+
 void MainWindow::setViewMode(ViewMode mode) {
 	if (mode == viewMode) {
 		modeSwitch->setMode(mode);
@@ -190,20 +221,26 @@ void MainWindow::setViewMode(ViewMode mode) {
 	updateKeyScope();
 	if (mode == ViewMode::PLAY) {
 		analysisLayout->removeWidget(board);
+		analysisLayout->removeWidget(gameList);
 		playView->placeBoard(*board);
+		playView->placeGameList(*gameList);
 		views->setCurrentWidget(playView);
 	} else {
 		playView->releaseBoard(*board);
+		playView->releaseGameList(*gameList);
 		analysisLayout->insertWidget(0, board, 1);
+		analysisLayout->insertWidget(0, gameList);
 		views->setCurrentWidget(analysisView);
 	}
 	board->show();	//reparenting hides it
+	gameList->setSaveShown(mode == ViewMode::ANALYSIS);
+	gameList->setSuppressed(false);	//reparenting hides it, and it shows itself again only through its own state
+	emit viewModeChanged(mode);	//before the play view is activated: a running game is brought back on the board first
 	playView->setActive(mode == ViewMode::PLAY);
 	modeSwitch->setMode(mode);
 	if (animate) {
 		crossFade(snapshot);
 	}
-	emit viewModeChanged(mode);
 }
 
 ViewMode MainWindow::getViewMode() const {
@@ -217,6 +254,7 @@ void MainWindow::setFocusMode(bool focus) {
 	focusMode = focus;
 	toolBar->setVisible(!focus);
 	playView->setFocusMode(focus);
+	gameList->setSuppressed(focus);
 	if (focus) {
 		maximizedBeforeFocus = isMaximized();
 		showFullScreen();
@@ -238,6 +276,7 @@ void MainWindow::changeEvent(QEvent* event) {
 		focusMode = false;
 		toolBar->show();
 		playView->setFocusMode(false);
+		gameList->setSuppressed(false);
 	}
 }
 
@@ -252,7 +291,8 @@ void MainWindow::updateKeyScope() {
 	for (KeyAction action : {KeyAction::TOGGLE_SIDEBAR, KeyAction::PRINCIPLE_DRAWER}) {
 		keyBindings->setActionEnabled(action, analysis);
 	}
-	for (KeyAction action : {KeyAction::MOVE_TREE, KeyAction::TREE_BACK, KeyAction::TREE_FORWARD, KeyAction::SEARCH_WINDOW}) {
+	for (KeyAction action : {KeyAction::MOVE_TREE, KeyAction::TREE_BACK, KeyAction::TREE_FORWARD, KeyAction::SEARCH_WINDOW,
+		KeyAction::GAME_LIST}) {
 		keyBindings->setActionEnabled(action, true);	//both views
 	}
 	keyBindings->setActionEnabled(KeyAction::FOCUS_MODE, !analysis);
@@ -283,6 +323,7 @@ void MainWindow::startTutorial() {
 	moveTree->endNavigation();
 	viewBeforeTutorial = viewMode;
 	sidebarBeforeTutorial = sidebar->isShown();
+	playView->setDialogsSuppressed(true);	//the setup card would cover what the tutorial points at
 	tutorial->start();
 	updateKeyScope();
 }
@@ -312,6 +353,7 @@ void MainWindow::endTutorial() {
 	principleDrawer->setOpen(false);
 	sidebar->setShown(sidebarBeforeTutorial);
 	setViewMode(viewBeforeTutorial);
+	playView->setDialogsSuppressed(false);
 	updateKeyScope();
 	TutorialOverlay::writeMarker();
 }

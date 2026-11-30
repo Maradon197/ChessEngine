@@ -1,5 +1,7 @@
 #include "SearchWindow.hpp"
 
+#include "RheaVersion.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -484,7 +486,7 @@ private:
 SearchWindow::SearchWindow(KeyBindings& keyBindings, QWidget& mainWindow)
 	: QWidget(&mainWindow, Qt::Window)
 	, keyBindings(keyBindings) {
-	setWindowTitle(tr("Rhea is thinking"));
+	setWindowTitle(tr("%1 is thinking").arg(QString::fromStdString(rhea::getFullName())));
 	resize(1280, 780);
 	if (const QVariant geometry = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).value(GEOMETRY_KEY); geometry.isValid()) {
 		restoreGeometry(geometry.toByteArray());

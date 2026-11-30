@@ -114,12 +114,13 @@ struct RunInfo {
 	std::string fileStamp;	//"2026-11-29_18-30-12"
 	std::string buildType;	//"Release" / "Debug (timings are not meaningful)"
 	std::string compiler;
+	std::string engine;		//"Rhea 0.3.0", the version under test
 	long long searchTimeCapMs = 0;
 	int maxSearchDepth = 0;
 	int quiescenceDepth = 0;
 	double totalSeconds = 0;
 	bool cancelled = false;
-	std::string previousRun;	//stamp of the run the ticks come from, empty = none
+	std::string previousRun;	//stamp of the run the ticks come from (with its engine version if known), empty = none
 	bool quick = false;			//the quick report
 };
 

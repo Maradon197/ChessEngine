@@ -7,6 +7,7 @@
 
 #include "Internal.hpp"
 #include "Report.hpp"
+#include "RheaVersion.hpp"
 
 namespace flightschool {
 
@@ -100,6 +101,7 @@ RunOutput run(const Options& options) {
 	info.buildType = "Debug (timings are not meaningful)";
 #endif
 	info.compiler = compilerName();
+	info.engine = rhea::getFullName();
 	info.searchTimeCapMs = options.searchTimeCapMs;
 	info.maxSearchDepth = options.maxSearchDepth;
 	info.quiescenceDepth = options.quiescenceDepth;

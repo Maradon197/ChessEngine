@@ -18,6 +18,8 @@ QString getSettingsName(KeyAction action) {
 		case KeyAction::TREE_FORWARD: return "treeForward";
 		case KeyAction::SWITCH_MODE: return "switchMode";
 		case KeyAction::FOCUS_MODE: return "focusMode";
+		case KeyAction::SEARCH_WINDOW: return "searchWindow";
+		case KeyAction::GAME_LIST: return "gameList";
 		default: return {};
 	}
 }
@@ -148,7 +150,8 @@ bool KeyBindings::isActionEnabled(KeyAction action) const {
 }
 
 bool KeyBindings::hasMode(KeyAction action) {
-	return action == KeyAction::TOGGLE_SIDEBAR || action == KeyAction::MOVE_TREE || action == KeyAction::PRINCIPLE_DRAWER;
+	return action == KeyAction::TOGGLE_SIDEBAR || action == KeyAction::MOVE_TREE || action == KeyAction::PRINCIPLE_DRAWER
+		|| action == KeyAction::GAME_LIST;
 }
 
 QKeyCombination KeyBindings::getDefaultKey(KeyAction action) {
@@ -162,6 +165,7 @@ QKeyCombination KeyBindings::getDefaultKey(KeyAction action) {
 		case KeyAction::SWITCH_MODE: return Qt::ControlModifier | Qt::Key_Tab;
 		case KeyAction::FOCUS_MODE: return Qt::Key_F;
 		case KeyAction::SEARCH_WINDOW: return Qt::Key_W;
+		case KeyAction::GAME_LIST: return Qt::Key_G;
 		default: return {};
 	}
 }
@@ -181,6 +185,7 @@ QString KeyBindings::getActionName(KeyAction action) {
 		case KeyAction::SWITCH_MODE: return tr("Switch Analysis / Play");
 		case KeyAction::FOCUS_MODE: return tr("Focus mode (Play)");
 		case KeyAction::SEARCH_WINDOW: return tr("What the engine is thinking");
+		case KeyAction::GAME_LIST: return tr("Saved games");
 		default: return {};
 	}
 }

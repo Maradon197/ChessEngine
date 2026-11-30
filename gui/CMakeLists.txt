@@ -19,6 +19,9 @@ qt_add_library(ChessGui STATIC
     EvalCriteriaWidget.hpp  EvalCriteriaWidget.cpp
     AnalysisSidebar.hpp     AnalysisSidebar.cpp
     PlayView.hpp            PlayView.cpp
+    PlayGameOverlay.hpp     PlayGameOverlay.cpp
+    GameLibrary.hpp         GameLibrary.cpp
+    GameListSidebar.hpp     GameListSidebar.cpp
     ModeSwitch.hpp          ModeSwitch.cpp
     TutorialOverlay.hpp     TutorialOverlay.cpp
     TutorialLessons.cpp

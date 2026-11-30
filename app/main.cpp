@@ -12,10 +12,7 @@
 #include <iostream>
 
 #include <QApplication>
-#include <QDateTime>
-#include <QDir>
-#include <QFile>
-#include <QStandardPaths>
+#include <QString>
 #include <QTimer>
 
 #include "DataTypes.hpp"
@@ -24,11 +21,12 @@
 #include "AttackTables.hpp"
 #include "BoardState.hpp"
 #include "Doorman.hpp"
+#include "GameLibrary.hpp"
 #include "LegalMoveGenerator.hpp"
 #include "MoveBits.hpp"
 #include "MainWindow.hpp"
 #include "MoveNotation.hpp"
-#include "PgnWriter.hpp"
+#include "RheaVersion.hpp"
 #include "TutorialOverlay.hpp"
 
 #include "Evaluator.hpp"
@@ -41,8 +39,6 @@
 //------------------------------------
 
 namespace {
-
-constexpr Color ENGINE_COLOR = BLACK;	//fixed for now, the user plays white
 
 bool containsMove(const MoveList& moves, Move move) {
 	const Move* end = moves.moves + moves.count;
@@ -242,36 +238,12 @@ SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, Boar
 	return best;
 }
 
-//a finished game goes into the app's data folder as a PGN file named after the time it ended
-//(QStandardPaths::AppDataLocation, on Windows %APPDATA%/ChessEngineGUI/games)
-void saveGame(const std::vector<Move>& moves, GameStatus status) {
-	const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/games";
-	if (!QDir().mkpath(folder)) {
-		std::cerr << "Could not create the game folder " << folder.toStdString() << std::endl;
-		return;
-	}
-	const QDateTime now = QDateTime::currentDateTime();
-	PgnWriter::Headers headers;
-	headers.date = now.toString("yyyy.MM.dd").toStdString();
-	headers.white = "Player";
-	headers.black = "Engine";
-	const std::string pgn = PgnWriter::buildPgn(moves, status, headers);
-
-	const QString path = folder + "/" + now.toString("yyyy-MM-dd_HH-mm-ss") + ".pgn";
-	QFile file(path);
-	if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-		std::cerr << "Could not save the game to " << path.toStdString() << std::endl;
-		return;
-	}
-	file.write(pgn.data(), static_cast<qint64>(pgn.size()));
-	std::cout << "Game saved to " << path.toStdString() << std::endl;
-}
-
 } // !namespace
 
 int main(int argc, char* argv[]) {
 	QApplication application(argc, argv);
 	QApplication::setApplicationName(SETTINGS_APPLICATION);	//names the data folder the games are saved in
+	QApplication::setApplicationVersion(rhea::VERSION);
 	initAttackTables();
 
 	Doorman doorman;
@@ -287,6 +259,8 @@ int main(int argc, char* argv[]) {
 	unsigned scoreVersion = 0;	//the version the overall score was last shown for
 	Move engineArrowMove = 0;	//analysis: the engine's best move for that version, drawn if the user wants the arrow
 	bool replayingLine = false;	//a line from the search window is being played: no searches in between
+	std::vector<Move> playGameMoves;	//the play view's running game, brought back when the view is shown again
+	bool treeHoldsPlayGame = true;	//false once another game was loaded into the tree
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
 
 	doorman.setPosition(board.getPosition());
@@ -332,11 +306,43 @@ int main(int argc, char* argv[]) {
 		doorman.setPosition(board.getPosition());	//the core's position is authoritative
 		onPositionChanged();
 
-		//a game played in the play view just ended: keep it
-		const GameStatus status = doorman.getGameStatus();
-		if (status.result != GameResult::NONE && window.getViewMode() == ViewMode::PLAY) {
-			saveGame(doorman.getMovesToTreeNode(doorman.getCurrentTreeNode()), status);
+		if (window.getViewMode() != ViewMode::PLAY || window.getPlayGameState() != PlayView::GameState::RUNNING) {
+			return;
 		}
+		playGameMoves = doorman.getMovesToTreeNode(doorman.getCurrentTreeNode());
+		//the game in the play view just ended: keep it, then show the result
+		const GameStatus status = doorman.getGameStatus();
+		if (status.result != GameResult::NONE) {
+			const bool userWhite = window.getPlayUserColor() == WHITE;
+			const QString engine = QString::fromStdString(rhea::getFullName());	//the version that played, e.g. "Rhea 0.3.0"
+			QString error;
+			const QString path = window.getGameLibrary().saveGame(playGameMoves, status,
+				userWhite ? "Player" : engine, userWhite ? engine : "Player", error);
+			if (path.isEmpty()) {
+				std::cerr << error.toStdString() << std::endl;
+			}
+			window.setCurrentGame(path);
+			window.showPlayGameOver(status);
+		}
+	};
+
+	//shows a whole game from the starting position: in a fresh tree, or following the moves already in the tree
+	const auto showGame = [&](const std::vector<Move>& moves, bool freshTree) {
+		board = BoardState{};
+		board.setStartingPosition();
+		if (freshTree) {
+			doorman.clearTree();
+			doorman.setPosition(board.getPosition());	//into the new root
+		} else {
+			doorman.setCurrentTreeNode(ROOT_NODE);
+		}
+		for (Move move : moves) {
+			const std::string label = MoveNotation::buildMoveString(move, board.getPosition());
+			board.makeMove(move);
+			doorman.playMove(move, label);
+		}
+		doorman.setPosition(board.getPosition());
+		onPositionChanged();
 	};
 
 	//the user tried a move: only legal moves are played, everything else snaps back
@@ -452,7 +458,8 @@ int main(int argc, char* argv[]) {
 		const bool over = doorman.getGameStatus().result != GameResult::NONE;
 		const SearchPurpose purpose = getViewPurpose();
 		if (purpose == SearchPurpose::PLAY) {
-			if (over || board.getPosition().side_to_move != ENGINE_COLOR) {
+			if (over || window.getPlayGameState() != PlayView::GameState::RUNNING
+				|| board.getPosition().side_to_move == window.getPlayUserColor()) {
 				return;
 			}
 			doorman.setBoardInteractive(false);	//right away, also while an earlier search still has to finish
@@ -518,13 +525,65 @@ int main(int argc, char* argv[]) {
 	});
 
 	//the view changed: the analysis searches every position, the play view only when it is the engine's turn
+	//back in the play view, the running game comes back on the board if the analysis went elsewhere
 	QObject::connect(&window, &MainWindow::viewModeChanged, &doorman, [&](ViewMode mode) {
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
 		if (mode == ViewMode::ANALYSIS) {
 			doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);	//a play search may still run
+		} else if (window.getPlayGameState() == PlayView::GameState::RUNNING
+			&& (!treeHoldsPlayGame || doorman.getMovesToTreeNode(doorman.getCurrentTreeNode()) != playGameMoves)) {
+			showGame(playGameMoves, !treeHoldsPlayGame);	//asks the engine itself if it is its turn
+			treeHoldsPlayGame = true;
+			doorman.setBoardInteractive(board.getPosition().side_to_move == window.getPlayUserColor()
+				&& doorman.getGameStatus().result == GameResult::NONE);
+			return;
+		} else if (window.getPlayGameState() != PlayView::GameState::RUNNING) {
+			doorman.setBoardInteractive(false);	//no game to play on until the setup card starts one
+			return;
 		}
 		requestSearch();
+	});
+
+	//play view: a new game from the starting position, the board turned to the user's side
+	QObject::connect(&window, &MainWindow::newGameRequested, &doorman, [&](Color userColor) {
+		playGameMoves.clear();
+		treeHoldsPlayGame = true;
+		window.setCurrentGame({});
+		doorman.setBoardOrientation(userColor);
+		showGame({}, true);	//asks the engine right away when it plays white
+		doorman.setBoardInteractive(userColor == WHITE);
+	});
+
+	//from the game list: the game goes into the analysis, at its last position
+	QObject::connect(&window, &MainWindow::gameChosen, &doorman, [&](const QString& path) {
+		const PgnReader::Game game = window.getGameLibrary().loadGame(path);
+		if (!game.ok()) {
+			std::cerr << "Could not load " << path.toStdString() << ": " << game.error << std::endl;
+			return;
+		}
+		replayingLine = true;	//no search for the view change, one for the loaded position below
+		window.setViewMode(ViewMode::ANALYSIS);
+		replayingLine = false;
+		treeHoldsPlayGame = false;
+		showGame(game.moves, true);
+		window.setCurrentGame(path);
+		doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);
+	});
+
+	//analysis: the moves up to the shown position become a new saved game
+	QObject::connect(&window, &MainWindow::gameSaveRequested, &doorman, [&] {
+		const std::vector<Move> moves = doorman.getMovesToTreeNode(doorman.getCurrentTreeNode());
+		if (moves.empty()) {
+			return;
+		}
+		QString error;
+		const QString path = window.getGameLibrary().saveGame(moves, doorman.getGameStatus(), "?", "?", error);
+		if (path.isEmpty()) {
+			std::cerr << error.toStdString() << std::endl;
+			return;
+		}
+		window.setCurrentGame(path);
 	});
 
 	//the user jumped to another move in the tree: bring the core to the same position

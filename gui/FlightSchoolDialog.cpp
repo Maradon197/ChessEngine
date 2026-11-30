@@ -1,5 +1,7 @@
 #include "FlightSchoolDialog.hpp"
 
+#include "RheaVersion.hpp"
+
 #include <set>
 #include <string>
 
@@ -35,12 +37,12 @@ QString FlightSchoolDialog::reportRoot() {
 }
 
 FlightSchoolDialog::FlightSchoolDialog(int quiescenceDepth, QWidget* parent) : QDialog(parent) {
-	setWindowTitle(tr("Flight School"));
+	setWindowTitle(tr("Flight School · %1").arg(QString::fromStdString(rhea::getFullName())));
 	setMinimumWidth(460);
 
 	auto* layout = new QVBoxLayout(this);
-	auto* intro = new QLabel(tr("Rhea's test suite. Tick a category to run all of its checks, or open it to pick single ones. "
-		"Timings are most accurate while the engine isn't analysing at the same time."), this);
+	auto* intro = new QLabel(tr("%1's test suite. Tick a category to run all of its checks, or open it to pick single ones. "
+		"Timings are most accurate while the engine isn't analysing at the same time.").arg(rhea::NAME), this);
 	intro->setWordWrap(true);
 	layout->addWidget(intro);
 

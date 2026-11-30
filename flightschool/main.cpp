@@ -15,6 +15,7 @@
 
 #include "AttackTables.hpp"
 #include "FlightSchool.hpp"
+#include "RheaVersion.hpp"
 
 namespace {
 	void printUsage() {
@@ -75,6 +76,7 @@ int main(int argc, char* argv[]) {
 	};
 
 	initAttackTables();
+	std::cout << "Flight School · " << rhea::getFullName() << '\n';
 	const RunOutput output = run(options);
 	int failed = 0;
 	std::cout << '\n';

@@ -17,6 +17,8 @@ namespace {
 
 using PreviousValues = std::map<std::string, double>;
 
+constexpr const char* ENGINE_LINE = "# engine\t";	//the metrics file's second line names the version that ran
+
 //---------------------------------------------------------------- history
 
 std::string loadPrevious(const fs::path& historyFolder, const std::string& currentStamp, PreviousValues& values) {
@@ -31,17 +33,20 @@ std::string loadPrevious(const fs::path& historyFolder, const std::string& curre
 	if (latest.empty()) return "";
 	std::ifstream in(historyFolder / (latest + ".tsv"));
 	std::string line;
+	std::string engine;	//runs from before versions were written down have none
 	while (std::getline(in, line)) {
+		if (line.rfind(ENGINE_LINE, 0) == 0) engine = line.substr(std::string(ENGINE_LINE).size());
 		const std::size_t tab = line.find('\t');
 		if (tab == std::string::npos || line[0] == '#') continue;
 		try { values[line.substr(0, tab)] = std::stod(line.substr(tab + 1)); } catch (...) {}
 	}
-	return latest;
+	return engine.empty() ? latest : latest + " (" + engine + ")";
 }
 
 void saveMetrics(const fs::path& file, const RunOutput& output) {
 	std::ofstream out(file);
 	out << "# Flight School metrics, " << output.info.startedAt << ", " << output.info.buildType << "\n";
+	out << ENGINE_LINE << output.info.engine << "\n";
 	out.precision(10);
 	for (const CheckResult& result : output.results)
 		for (const Metric& metric : result.metrics)
@@ -365,7 +370,7 @@ std::string htmlHead(const std::string& title) {
 }
 
 std::string settingsLine(const RunInfo& info) {
-	return info.startedAt + " · " + info.buildType + " · " + info.compiler + " · search cap " + formatTime(static_cast<double>(info.searchTimeCapMs))
+	return info.engine + " · " + info.startedAt + " · " + info.buildType + " · " + info.compiler + " · search cap " + formatTime(static_cast<double>(info.searchTimeCapMs))
 		+ ", depth ≤ " + std::to_string(info.maxSearchDepth) + ", quiescence " + std::to_string(info.quiescenceDepth) + " · ran " + formatFixed(info.totalSeconds, 1) + " s";
 }
 
@@ -381,7 +386,7 @@ std::string buildQuickHtml(const RunOutput& output) {
 	const RunInfo& info = output.info;
 	const PreviousValues none;
 	std::ostringstream out;
-	out << htmlHead("Quick Flight Report · " + info.startedAt);
+	out << htmlHead("Quick Flight Report · " + info.engine + " · " + info.startedAt);
 	out << "<h1>Quick Flight Report</h1><div class=\"meta\">" << escape(settingsLine(info)) << "</div>" << banners(info);
 	//perft and perft speed share one panel and one line
 	std::vector<Block> movegen;
@@ -404,7 +409,7 @@ std::string anchor(const std::string& id) { return "c-" + slug(id); }
 std::string buildHtml(const RunOutput& output, const PreviousValues& previous) {
 	const RunInfo& info = output.info;
 	std::ostringstream out;
-	out << htmlHead("Flight Report · " + info.startedAt);
+	out << htmlHead("Flight Report · " + info.engine + " · " + info.startedAt);
 	out << "<h1>Flight Report</h1><div class=\"meta\">" << escape(settingsLine(info)) << "</div>";
 	out << "<div class=\"meta\">" << (info.previousRun.empty() ? std::string("No earlier run to compare with") : "Compared with " + escape(info.previousRun)) << "</div>";
 	out << banners(info);
@@ -545,7 +550,7 @@ std::string buildMarkdown(const RunOutput& output, const PreviousValues& previou
 	const RunInfo& info = output.info;
 	std::ostringstream out;
 	out << "# Flight Report\n\n";
-	out << info.startedAt << " · " << info.buildType << " · " << info.compiler << " · search cap " << formatTime(static_cast<double>(info.searchTimeCapMs))
+	out << info.engine << " · " << info.startedAt << " · " << info.buildType << " · " << info.compiler << " · search cap " << formatTime(static_cast<double>(info.searchTimeCapMs))
 		<< ", depth ≤ " << info.maxSearchDepth << ", quiescence " << info.quiescenceDepth << " · ran " << formatFixed(info.totalSeconds, 1) << " s\n\n";
 	if (!info.previousRun.empty()) out << "Compared with " << info.previousRun << ".\n\n";
 	out << "| Status | Check | Summary |\n|---|---|---|\n";
@@ -564,7 +569,7 @@ std::string buildQuickMarkdown(const RunOutput& output) {
 	const PreviousValues none;
 	std::ostringstream out;
 	out << "# Quick Flight Report\n\n";
-	out << output.info.startedAt << " · " << output.info.buildType << " · " << output.info.compiler << " · search cap "
+	out << output.info.engine << " · " << output.info.startedAt << " · " << output.info.buildType << " · " << output.info.compiler << " · search cap "
 		<< formatTime(static_cast<double>(output.info.searchTimeCapMs)) << ", quiescence " << output.info.quiescenceDepth << "\n";
 	std::vector<Block> movegen;	//perft and perft speed in one line
 	for (const CheckResult& r : output.results)

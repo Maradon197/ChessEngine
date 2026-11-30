@@ -7,12 +7,14 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPixmap>
+#include <QPushButton>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include "BoardWidget.hpp"
 #include "Doorman.hpp"
 #include "KeyBindings.hpp"
+#include "PlayGameOverlay.hpp"
 #include "SearchSettingsWidget.hpp"
 #include "SearchStatusLine.hpp"
 
@@ -84,6 +86,12 @@ PlayView::PlayView(Doorman& doorman, KeyBindings& keyBindings, QWidget* parent)
 	settingsLayout->addSpacing(6);
 	settingsLayout->addWidget(searchStatus);
 
+	newGameButton = new QPushButton(tr("New game"), column);
+	newGameButton->setFocusPolicy(Qt::NoFocus);
+	newGameButton->setCursor(Qt::PointingHandCursor);
+	newGameButton->setMinimumHeight(32);
+	newGameButton->setToolTip(tr("Pick a side and start over"));
+
 	focusButton = new QToolButton(column);
 	focusButton->setAutoRaise(true);
 	focusButton->setFocusPolicy(Qt::NoFocus);
@@ -91,11 +99,31 @@ PlayView::PlayView(Doorman& doorman, KeyBindings& keyBindings, QWidget* parent)
 	focusButton->setCursor(Qt::PointingHandCursor);
 
 	columnLayout->addStretch(1);
+	columnLayout->addWidget(newGameButton);
+	columnLayout->addSpacing(16);
 	columnLayout->addWidget(engineSettings);
 	columnLayout->addSpacing(16);
 	columnLayout->addWidget(focusButton, 0, Qt::AlignLeft);
 	columnLayout->addStretch(1);
 	boardRow->addWidget(column);	//the board goes in front of it, see placeBoard()
+
+	//the setup and game-over card, over the whole view
+	overlay = new PlayGameOverlay(this);
+	connect(newGameButton, &QPushButton::clicked, this, [this] { overlay->showSetup(gameState == GameState::RUNNING); });
+	connect(overlay, &PlayGameOverlay::startRequested, this, [this](Color color) {
+		userColor = color;
+		gameState = GameState::RUNNING;
+		resultSeen = false;
+		emit newGameRequested(color);	//the window resets the board right away
+		rememberPosition(this->doorman.getPosition());
+	});
+	connect(overlay, &PlayGameOverlay::analysisRequested, this, [this] {
+		resultSeen = true;
+		emit analysisRequested();
+	});
+	connect(overlay, &PlayGameOverlay::dismissed, this, [this] {
+		if (gameState == GameState::OVER) resultSeen = true;
+	});
 
 	connect(focusButton, &QToolButton::clicked, this, [this] { emit focusModeRequested(!focusMode); });
 	connect(&keyBindings, &KeyBindings::changed, this, &PlayView::updateFocusButton);
@@ -124,18 +152,31 @@ void PlayView::releaseBoard(BoardWidget& oldBoard) {
 	}
 }
 
+void PlayView::placeGameList(QWidget& gameList) {
+	boardRow->insertWidget(0, &gameList);
+}
+
+void PlayView::releaseGameList(QWidget& gameList) {
+	boardRow->removeWidget(&gameList);
+}
+
 void PlayView::setActive(bool isActive) {
 	if (active == isActive) {
 		return;
 	}
 	active = isActive;
 	if (!active) {
+		overlay->hide();	//comes back with the view if it is still due
 		return;
 	}
-	//the game continues from whatever position the board shows, also after moves made in the analysis
+	showDialogIfDue();
+	if (gameState != GameState::RUNNING) {
+		return;
+	}
+	//the window has brought the running game's position back already
 	const Position position = doorman.getPosition();
 	rememberPosition(position);
-	if (position.side_to_move != USER_COLOR && doorman.getGameStatus().result == GameResult::NONE) {
+	if (position.side_to_move != userColor && doorman.getGameStatus().result == GameResult::NONE) {
 		emit engineMoveRequested(position, getSearchDepth());
 	}
 }
@@ -172,13 +213,51 @@ void PlayView::changeEvent(QEvent* event) {
 	}
 }
 
+PlayView::GameState PlayView::getGameState() const {
+	return gameState;
+}
+
+Color PlayView::getUserColor() const {
+	return userColor;
+}
+
+void PlayView::showGameOver(GameStatus status) {
+	gameState = GameState::OVER;
+	lastStatus = status;
+	resultSeen = false;
+	showDialogIfDue();
+}
+
+void PlayView::setDialogsSuppressed(bool suppressed) {
+	dialogsSuppressed = suppressed;
+	if (suppressed) {
+		overlay->hide();
+	} else {
+		showDialogIfDue();
+	}
+}
+
+void PlayView::showDialogIfDue() {
+	if (!active || dialogsSuppressed || overlay->isVisible()) {
+		return;
+	}
+	if (gameState == GameState::NONE) {
+		overlay->showSetup(false);
+	} else if (gameState == GameState::OVER && !resultSeen) {
+		overlay->showGameOver(lastStatus, userColor);
+	}
+}
+
 void PlayView::checkPosition() {
+	if (gameState != GameState::RUNNING) {
+		return;
+	}
 	const Position position = doorman.getPosition();
 	if (position.side_to_move == seenSide && position.total_occupancy == seenOccupancy) {
 		return;	//the attempt was illegal and snapped back
 	}
 	rememberPosition(position);
-	if (position.side_to_move != USER_COLOR && doorman.getGameStatus().result == GameResult::NONE) {
+	if (position.side_to_move != userColor && doorman.getGameStatus().result == GameResult::NONE) {
 		emit engineMoveRequested(position, getSearchDepth());
 	}
 }
