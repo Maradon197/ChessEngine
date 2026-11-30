@@ -118,6 +118,8 @@ void Searcher::orderQuietRootMoves(MoveList& list, const Position& pos) {
 	EvalValue scores[MAX_MOVES];
 	for (std::size_t i = first_quiet; i < list.count; ++i) {
 		board.makeMove(list.moves[i]);
+
+		//fixed to 2 move depth for now: 1 and 3 performed worse
 		SearchInfo info = { 1, 1, SearchLimits::MINUS_INFINITY, SearchLimits::PLUS_INFINITY };
 		scores[i] = -recursiveSearch(info);
 		board.unmakeMove();
