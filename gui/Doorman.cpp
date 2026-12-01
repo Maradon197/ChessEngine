@@ -138,6 +138,10 @@ void Doorman::setEngineArrows(const std::vector<Arrow>& arrows) {
 	runInGuiThread([this, arrows] { if (board) board->setEngineArrows(arrows); });
 }
 
+void Doorman::setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares) {
+	runInGuiThread([this, ghosts, fadedSquares] { if (board) board->setEngineGhosts(ghosts, fadedSquares); });
+}
+
 void Doorman::clearEngineAnnotations() {
 	runInGuiThread([this] { if (board) board->clearEngineAnnotations(); });
 }
@@ -193,6 +197,10 @@ void Doorman::setMoveExplanations(const std::vector<MoveExplanation>& explanatio
 
 void Doorman::clearMoveExplanations() {
 	runInGuiThread([this] { if (moveExplanation) moveExplanation->setExplanations({}); });
+}
+
+void Doorman::clearExplanationPick() {
+	runInGuiThread([this] { if (moveExplanation) moveExplanation->setPick({}); });
 }
 
 void Doorman::setTreeOrigin(Clock fullmoveNumber, Color sideToMove) {
@@ -414,6 +422,7 @@ void Doorman::attach(EvalCriteriaWidget& evalCriteriaWidget) {
 void Doorman::attach(MoveExplanationWidget& moveExplanationWidget) {
 	moveExplanation = &moveExplanationWidget;
 	applyColors();
+	connect(&moveExplanationWidget, &MoveExplanationWidget::picked, this, &Doorman::explanationPicked);
 }
 
 void Doorman::attach(PrincipleDrawer& principleDrawerWidget) {

@@ -44,6 +44,7 @@ public:
 
 	void setEngineHighlights(const std::vector<Highlight>& highlights);
 	void setEngineArrows(const std::vector<Arrow>& arrows);
+	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//pieces yet to come, pieces about to go
 	void clearEngineAnnotations();
 
 	void setColor(ColorRole role, const QColor& color);
@@ -83,6 +84,7 @@ private:
 	void paintArrows(QPainter& painter) const;
 	void paintDraggedPiece(QPainter& painter) const;
 	void paintPiece(QPainter& painter, Color color, PieceType type, const QPointF& center) const;
+	void paintGhosts(QPainter& painter) const;
 	void paintArrow(QPainter& painter, Square source, Square destination, const QColor& color) const;
 
 	void handleLeftPress(Square square, const QPointF& cursor);
@@ -106,6 +108,8 @@ private:
 	std::vector<Arrow> userArrows;
 	std::vector<Highlight> engineHighlights;
 	std::vector<Arrow> engineArrows;
+	std::vector<GhostPiece> engineGhosts;
+	Bitboard fadedSquares = 0;
 
 	InputState inputState = InputState::IDLE;
 	Square selectedSquare = NO_SQUARE;

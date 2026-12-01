@@ -104,29 +104,45 @@ struct Principle {
 	bool useful = false;   //decided by the engine
 };
 
+//a faint piece drawn where a piece will stand a few half-moves later (engine annotation)
+struct GhostPiece {
+	Square square = NO_SQUARE;
+	Color color = WHITE;
+	PieceType type = PAWN;
+
+	bool operator==(const GhostPiece& other) const = default;
+};
+
 //one principle that speaks for or against a move, see MoveExplanationWidget
 struct PrincipleReason {
 	PrincipleId id = PrincipleId::COUNT;
 	std::string title;
 	std::string description;
 	float strength = 0;	//how unusual the move is for this principle compared to the other legal moves: 1 noticeable, 3+ very clear
+	int delayPlies = 0;	//0: the move itself does it, n: only n half-moves later, in the exchange that follows
 
 	bool operator==(const PrincipleReason& other) const = default;
 };
 
 //why the engine likes (or doesn't like) one move, told with the principles the user has enabled
 struct MoveExplanation {
-	enum class Source {ENGINE, USER_ARROW, USER_ARROW_ENGINE_PICK};	//the engine's arrow, an arrow the user drew, a drawn one the engine prefers
-
 	Move move = 0;
 	std::string label;	//SAN
-	Source source = Source::ENGINE;
 	bool winsMaterial = false;	//not a principle: the weighted material evaluation's job, shown as its own category
 	std::vector<PrincipleReason> reasons;	//up to 3, strongest first
 	std::vector<PrincipleReason> objections;	//up to 2, strongest first
 	bool allPrinciplesEnabled = true;	//picks the hint when nothing explains the move
 
 	bool operator==(const MoveExplanation& other) const = default;
+};
+
+//one principle row of the "why this move" card, picked by a click
+struct ExplanationPick {
+	Move move = 0;	//the explained move, 0: nothing picked
+	PrincipleId id = PrincipleId::COUNT;
+	bool objection = false;
+
+	bool operator==(const ExplanationPick& other) const = default;
 };
 
 #endif

@@ -28,6 +28,9 @@ const QColor BLACK_PIECE_FILL(35, 35, 35);
 const QColor BLACK_PIECE_OUTLINE(10, 10, 10);
 
 constexpr qreal PIECE_SCALE = 0.84;	//king height relative to square size
+constexpr qreal FADED_PIECE_OPACITY = 0.35;	//engine annotation: a piece that is gone once the expected exchange is over
+constexpr int GHOST_FILL_ALPHA = 70;	//engine annotation: a piece that will stand here then, in the engine arrow color
+constexpr int GHOST_OUTLINE_ALPHA = 200;
 
 struct PieceShapes {
 	std::array<QPainterPath, 6> solid;
@@ -227,9 +230,20 @@ void BoardWidget::setEngineArrows(const std::vector<Arrow>& arrows) {
 	update();
 }
 
+void BoardWidget::setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& faded) {
+	engineGhosts = ghosts;
+	fadedSquares = 0;
+	for (Square square : faded) {
+		if (isValidSquare(square)) fadedSquares |= getSquareBit(square);
+	}
+	update();
+}
+
 void BoardWidget::clearEngineAnnotations() {
 	engineHighlights.clear();
 	engineArrows.clear();
+	engineGhosts.clear();
+	fadedSquares = 0;
 	update();
 }
 
@@ -326,6 +340,7 @@ void BoardWidget::paintEvent(QPaintEvent* event) {
 	paintBoard(painter);
 	paintSelections(painter);
 	paintPieces(painter);
+	paintGhosts(painter);
 	paintLegalMoves(painter);
 	paintArrows(painter);
 	paintDraggedPiece(painter);
@@ -395,7 +410,36 @@ void BoardWidget::paintPieces(QPainter& painter) const {
 		if (inputState == InputState::DRAGGING && square == selectedSquare) {
 			continue;
 		}
+		painter.setOpacity((fadedSquares & getSquareBit(square)) ? FADED_PIECE_OPACITY : 1.0);
 		paintPiece(painter, color, type, getSquareCenter(square));
+	}
+	painter.setOpacity(1.0);
+}
+
+//in the engine's color, see-through: where pieces will stand once the exchange the engine expects is over
+void BoardWidget::paintGhosts(QPainter& painter) const {
+	if (engineGhosts.empty()) {
+		return;
+	}
+	const PieceShapes& shapes = getPieceShapes();
+	const qreal scale = getSquareSize() * PIECE_SCALE;
+	QColor fill = getColor(ColorRole::ENGINE_ARROW);
+	fill.setAlpha(GHOST_FILL_ALPHA);
+	QColor outline = getColor(ColorRole::ENGINE_ARROW);
+	outline.setAlpha(GHOST_OUTLINE_ALPHA);
+	for (const GhostPiece& ghost : engineGhosts) {
+		if (!isValidSquare(ghost.square) || ghost.type < PAWN || ghost.type > KING) continue;
+		const QPointF center = getSquareCenter(ghost.square);
+		QTransform transform;
+		transform.translate(center.x(), center.y());
+		transform.scale(scale, scale);
+		const QPainterPath solid = transform.map(shapes.solid[ghost.type]);
+		painter.fillPath(solid, fill);
+		painter.strokePath(solid, QPen(outline, std::max(1.0, scale * 0.015)));
+		const QPainterPath detail = transform.map(shapes.detail[ghost.type]);
+		if (!detail.isEmpty()) {
+			painter.fillPath(detail, outline);
+		}
 	}
 }
 

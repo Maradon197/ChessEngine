@@ -47,6 +47,7 @@ public:
 	void clearUserAnnotations();
 	void setEngineHighlights(const std::vector<Highlight>& highlights);
 	void setEngineArrows(const std::vector<Arrow>& arrows);
+	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//cleared with the other engine annotations
 	void clearEngineAnnotations();
 
 	//evaluation
@@ -59,6 +60,7 @@ public:
 	void setSquareValues(const SquareValues& values, float balance = 0);	//board control map, positive: good for white; balance tilts the whole map
 	void setMoveExplanations(const std::vector<MoveExplanation>& explanations);	//why the arrows' moves are good, in the analysis sidebar
 	void clearMoveExplanations();
+	void clearExplanationPick();	//the card's picked principle row goes back to normal
 
 	//move tree
 	void setTreeOrigin(Clock fullmoveNumber, Color sideToMove);
@@ -106,6 +108,7 @@ signals:
 	void userAnnotationsChanged(const std::vector<Highlight>& highlights, const std::vector<Arrow>& arrows);
 	void treeNodeSelected(NodeId id, const Position& position);	//board already shows the position
 	void principleEnabledChanged(const std::string& title, bool enabled);	//user switched a principle on or off
+	void explanationPicked(const ExplanationPick& pick);	//a principle row of the "why this move" card was clicked, move 0: unpicked
 	void engineMoveRequested(const Position& position, int depth);	//play view: the engine's side is to move, search depth plies and answer like a user move
 
 private:

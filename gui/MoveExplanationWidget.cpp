@@ -5,6 +5,7 @@
 
 #include <QEvent>
 #include <QHelpEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QToolTip>
@@ -17,7 +18,7 @@ constexpr qreal CARD_RADIUS = 12;
 constexpr int CARD_PADDING = 12;
 constexpr int HEADER_HEIGHT = 22;
 constexpr int SECTION_GAP = 14;	//between two explained moves
-constexpr int GROUP_GAP = 8;	//between "speaks for" and "speaks against"
+constexpr int GROUP_GAP = 10;	//between the reasons and the objections, a thin line in its middle
 constexpr int ROW_GAP = 4;
 constexpr int BAR_WIDTH = 40;	//strength bar in front of each principle
 constexpr int BAR_HEIGHT = 6;
@@ -56,22 +57,17 @@ QFont makeMoveFont(const QFont& base) {
 	return font;
 }
 
-QString getSourceText(MoveExplanation::Source source) {
-	switch (source) {
-		case MoveExplanation::Source::ENGINE: return MoveExplanationWidget::tr("Rhea's move");
-		case MoveExplanation::Source::USER_ARROW: return MoveExplanationWidget::tr("your arrow");
-		case MoveExplanation::Source::USER_ARROW_ENGINE_PICK: return MoveExplanationWidget::tr("your arrow · Rhea's pick");
-	}
-	return {};
-}
-
 QString getHintText(const MoveExplanation& explanation) {
 	if (explanation.allPrinciplesEnabled) {
-		return MoveExplanationWidget::tr("You found a rare one: none of Rhea's principles explains this move. "
+		return MoveExplanationWidget::tr("You found a (for now not so) rare one: none of Rhea's principles has anything to say about this move. "
 			"Please send the PGN and the move number, or a screenshot, to me.");
 	}
-	return MoveExplanationWidget::tr("None of your switched-on principles explains this move. "
+	return MoveExplanationWidget::tr("None of your switched-on principles has anything to say about this move. "
 		"Some of the switched-off ones might: open the principle drawer and switch on more.");
+}
+
+QString getDelayToolTip(int plies) {
+	return MoveExplanationWidget::tr("Not the move itself: this happens %n half-move(s) later, in the exchange that follows.", nullptr, plies);
 }
 
 QString getMaterialToolTip() {
@@ -96,6 +92,9 @@ void MoveExplanationWidget::setExplanations(const std::vector<MoveExplanation>& 
 		return;
 	}
 	explanations = newExplanations;
+	if (!hasRow(currentPick)) {
+		currentPick = {};
+	}
 	setVisible(!explanations.empty());
 	updateGeometry();
 	update();
@@ -103,6 +102,15 @@ void MoveExplanationWidget::setExplanations(const std::vector<MoveExplanation>& 
 
 const std::vector<MoveExplanation>& MoveExplanationWidget::getExplanations() const {
 	return explanations;
+}
+
+void MoveExplanationWidget::setPick(const ExplanationPick& pick) {
+	currentPick = hasRow(pick) ? pick : ExplanationPick{};
+	update();
+}
+
+const ExplanationPick& MoveExplanationWidget::getPick() const {
+	return currentPick;
 }
 
 void MoveExplanationWidget::setPanelColor(const QColor& color) {
@@ -137,23 +145,61 @@ void MoveExplanationWidget::paintEvent(QPaintEvent* event) {
 	painter.drawText(QRectF(CARD_PADDING, CARD_PADDING - 2, width() - 2 * CARD_PADDING, HEADER_HEIGHT), Qt::AlignLeft | Qt::AlignTop,
 		explanations.size() > 1 ? tr("Why these moves") : tr("Why this move"));
 
-	toolTipAreas.clear();
+	areas.clear();
 	layoutContent(&painter, width());
 }
 
 bool MoveExplanationWidget::event(QEvent* event) {
 	if (event->type() == QEvent::ToolTip) {
 		auto* help = static_cast<QHelpEvent*>(event);
-		for (const ToolTipArea& area : toolTipAreas) {
-			if (area.rect.contains(help->pos())) {
-				QToolTip::showText(help->globalPos(), area.text, this, area.rect);
-				return true;
-			}
+		if (const Area* area = findArea(help->pos()); area && !area->toolTip.isEmpty()) {
+			QToolTip::showText(help->globalPos(), area->toolTip, this, area->rect);
+		} else {
+			QToolTip::hideText();
 		}
-		QToolTip::hideText();
 		return true;
 	}
 	return QWidget::event(event);
+}
+
+void MoveExplanationWidget::mouseMoveEvent(QMouseEvent* event) {
+	const Area* area = findArea(event->position().toPoint());
+	setCursor(area && area->pick.move != 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+	QWidget::mouseMoveEvent(event);
+}
+
+void MoveExplanationWidget::mousePressEvent(QMouseEvent* event) {
+	const Area* area = findArea(event->position().toPoint());
+	if (event->button() != Qt::LeftButton || !area || area->pick.move == 0) {
+		QWidget::mousePressEvent(event);
+		return;
+	}
+	currentPick = area->pick == currentPick ? ExplanationPick{} : area->pick;
+	update();
+	emit picked(currentPick);
+}
+
+const MoveExplanationWidget::Area* MoveExplanationWidget::findArea(const QPoint& point) const {
+	for (const Area& area : areas) {
+		if (area.rect.contains(point)) {
+			return &area;
+		}
+	}
+	return nullptr;
+}
+
+bool MoveExplanationWidget::hasRow(const ExplanationPick& pick) const {
+	if (pick.move == 0) {
+		return false;
+	}
+	for (const MoveExplanation& explanation : explanations) {
+		if (explanation.move != pick.move) continue;
+		const std::vector<PrincipleReason>& rows = pick.objection ? explanation.objections : explanation.reasons;
+		if (std::any_of(rows.begin(), rows.end(), [&](const PrincipleReason& row) { return row.id == pick.id; })) {
+			return true;
+		}
+	}
+	return false;
 }
 
 int MoveExplanationWidget::layoutContent(QPainter* painter, int width) const {
@@ -169,21 +215,25 @@ int MoveExplanationWidget::layoutContent(QPainter* painter, int width) const {
 	const int innerWidth = std::max(width - 2 * CARD_PADDING, 60);
 	const int left = CARD_PADDING;
 	const int rowHeight = std::max(baseMetrics.height(), BAR_HEIGHT + 8);
+	const int percentWidth = smallMetrics.horizontalAdvance("100%") + 4;
 
 	int y = CARD_PADDING + HEADER_HEIGHT;
 
-	//"speaks for" / "speaks against" and their rows
-	const auto drawGroup = [&](const QString& caption, const std::vector<PrincipleReason>& reasons, const QColor& color) {
-		if (painter) {
-			painter->setFont(smallFont);
-			painter->setPen(withAlpha(text, 130));
-			painter->drawText(QRect(left, y, innerWidth, smallMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter, caption);
-		}
-		y += smallMetrics.height() + ROW_GAP;
-		for (const PrincipleReason& reason : reasons) {
-			const float strength = std::abs(reason.strength);
+	const auto drawRows = [&](const MoveExplanation& explanation, const std::vector<PrincipleReason>& rows, bool objection) {
+		const QColor color = objection ? AGAINST_COLOR : FOR_COLOR;
+		for (const PrincipleReason& row : rows) {
+			const float strength = std::abs(row.strength);
+			const float share = std::min(strength / FULL_STRENGTH, 1.0f);	//what the bar stands for
+			const ExplanationPick pick{explanation.move, row.id, objection};
+			const QRect rowRect(left - 4, y - 1, innerWidth + 8, rowHeight + 2);
 			if (painter) {
-				const qreal fill = std::clamp(strength / FULL_STRENGTH, 0.15f, 1.0f);
+				if (pick == currentPick) {
+					painter->setPen(Qt::NoPen);
+					painter->setBrush(withAlpha(color, 45));
+					painter->drawRoundedRect(QRectF(rowRect), 5, 5);
+				}
+
+				const qreal fill = std::max(share, 0.15f);
 				const QRectF track(left, y + (rowHeight - BAR_HEIGHT) / 2.0, BAR_WIDTH, BAR_HEIGHT);
 				QPainterPath trackShape;
 				trackShape.addRoundedRect(track, BAR_HEIGHT / 2.0, BAR_HEIGHT / 2.0);
@@ -192,13 +242,33 @@ int MoveExplanationWidget::layoutContent(QPainter* painter, int width) const {
 				fillShape.addRoundedRect(QRectF(track.left(), track.top(), track.width() * fill, track.height()), BAR_HEIGHT / 2.0, BAR_HEIGHT / 2.0);
 				painter->fillPath(fillShape, withAlpha(color, static_cast<int>(130 + 125 * fill)));
 
+				//the share in percent at the far right, barely visible
+				painter->setFont(smallFont);
+				painter->setPen(withAlpha(text, 70));
+				const QRect percentRect(left + innerWidth - percentWidth, y, percentWidth, rowHeight);
+				painter->drawText(percentRect, Qt::AlignRight | Qt::AlignVCenter, QString("%1%").arg(std::lround(share * 100)));
+
+				//a gray "+n" when it only happens n half-moves later
+				const QString delay = row.delayPlies > 0 ? QString("+%1").arg(row.delayPlies) : QString();
+				const int delayWidth = delay.isEmpty() ? 0 : smallMetrics.horizontalAdvance(delay) + 6;
+
 				painter->setFont(strength >= BOLD_STRENGTH ? boldFont : baseFont);
+				const QFontMetrics titleMetrics(painter->font());
+				const int titleLeft = left + BAR_WIDTH + BAR_TO_TEXT;
+				const int titleSpace = percentRect.left() - 4 - titleLeft - delayWidth;
+				const QString title = titleMetrics.elidedText(QString::fromStdString(row.title), Qt::ElideRight, titleSpace);
 				painter->setPen(withAlpha(text, static_cast<int>(150 + 105 * std::min(strength / BOLD_STRENGTH, 1.0f))));
-				const QRect textRect(left + BAR_WIDTH + BAR_TO_TEXT, y, innerWidth - BAR_WIDTH - BAR_TO_TEXT, rowHeight);
-				const QString title = QFontMetrics(painter->font()).elidedText(QString::fromStdString(reason.title), Qt::ElideRight, textRect.width());
-				painter->drawText(textRect, Qt::AlignLeft | Qt::AlignVCenter, title);
-				toolTipAreas.push_back({QRect(left, y, innerWidth, rowHeight),
-					QString::fromStdString(reason.title) + "\n" + QString::fromStdString(reason.description)});
+				painter->drawText(QRect(titleLeft, y, titleSpace, rowHeight), Qt::AlignLeft | Qt::AlignVCenter, title);
+
+				QString toolTip = QString::fromStdString(row.title) + "\n" + QString::fromStdString(row.description);
+				if (!delay.isEmpty()) {
+					const QRect delayRect(titleLeft + titleMetrics.horizontalAdvance(title) + 6, y, delayWidth, rowHeight);
+					painter->setFont(smallFont);
+					painter->setPen(withAlpha(text, 110));
+					painter->drawText(delayRect, Qt::AlignLeft | Qt::AlignVCenter, delay);
+					toolTip += "\n\n" + getDelayToolTip(row.delayPlies);
+				}
+				areas.push_back({rowRect, toolTip, pick});
 			}
 			y += rowHeight + ROW_GAP;
 		}
@@ -215,17 +285,11 @@ int MoveExplanationWidget::layoutContent(QPainter* painter, int width) const {
 			y += SECTION_GAP / 2;
 		}
 
-		//the move and whose it is
 		if (painter) {
 			painter->setFont(moveFont);
 			painter->setPen(text);
-			const QString label = QString::fromStdString(explanation.label);
-			painter->drawText(QRect(left, y, innerWidth, moveMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter, label);
-			painter->setFont(smallFont);
-			painter->setPen(withAlpha(text, 140));
-			const int sourceLeft = left + moveMetrics.horizontalAdvance(label) + 8;
-			painter->drawText(QRect(sourceLeft, y, left + innerWidth - sourceLeft, moveMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter,
-				smallMetrics.elidedText(getSourceText(explanation.source), Qt::ElideRight, left + innerWidth - sourceLeft));
+			painter->drawText(QRect(left, y, innerWidth, moveMetrics.height()), Qt::AlignLeft | Qt::AlignVCenter,
+				QString::fromStdString(explanation.label));
 		}
 		y += moveMetrics.height() + 6;
 
@@ -242,21 +306,24 @@ int MoveExplanationWidget::layoutContent(QPainter* painter, int width) const {
 				painter->setFont(smallFont);
 				painter->setPen(text);
 				painter->drawText(chip, Qt::AlignCenter, chipText);
-				toolTipAreas.push_back({chip.toAlignedRect(), getMaterialToolTip()});
+				areas.push_back({chip.toAlignedRect(), getMaterialToolTip(), {}});
 			}
-			y += chipHeight + GROUP_GAP;
+			y += chipHeight + ROW_GAP + 2;
 		}
 
-		if (!explanation.reasons.empty()) {
-			drawGroup(tr("Speaks for it"), explanation.reasons, FOR_COLOR);
+		drawRows(explanation, explanation.reasons, false);
+		if (!explanation.reasons.empty() && !explanation.objections.empty()) {
+			y += GROUP_GAP / 2 - ROW_GAP;
+			if (painter) {
+				painter->setPen(QPen(withAlpha(text, 25), 1, Qt::DotLine));
+				painter->drawLine(QPointF(left + BAR_WIDTH + BAR_TO_TEXT, y + 0.5), QPointF(left + innerWidth, y + 0.5));
+			}
+			y += GROUP_GAP / 2;
 		}
-		if (!explanation.objections.empty()) {
-			if (!explanation.reasons.empty()) y += GROUP_GAP - ROW_GAP;
-			drawGroup(tr("Speaks against it"), explanation.objections, AGAINST_COLOR);
-		}
+		drawRows(explanation, explanation.objections, true);
 
-		//nothing speaks for the move
-		if (explanation.reasons.empty() && !explanation.winsMaterial) {
+		//only when nothing at all has something to say about the move
+		if (explanation.reasons.empty() && explanation.objections.empty() && !explanation.winsMaterial) {
 			const QRect bounds = smallMetrics.boundingRect(QRect(left, y, innerWidth, 10000), Qt::TextWordWrap, getHintText(explanation));
 			if (painter) {
 				painter->setFont(smallFont);
