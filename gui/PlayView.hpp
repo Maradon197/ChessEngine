@@ -37,11 +37,12 @@ public:
 	void setFocusMode(bool focus);	//the window goes fullscreen, this view hides its extras
 
 	QWidget* getEngineSettings() const;	//the tutorial points at it
-	int getSearchDepth() const;
+	EngineSearchLimit getSearchLimit() const;	//how deep or how long the engine thinks about its moves
 	int getQuiescenceDepth() const;	//plies of captures behind the horizon, 0 = off
 
 	void setSearchRecorder(SearchRecorder& recorder);	//for the small search status under the settings
 	void setSearchStatusShown(bool shown);	//hidden while the search window is open, it shows the same
+	void setEngineThinking(bool thinking);	//the engine thinks about its move: "Move now" works
 
 	enum class GameState {NONE, RUNNING, OVER};
 	GameState getGameState() const;
@@ -50,7 +51,9 @@ public:
 	void setDialogsSuppressed(bool suppressed);	//no cards popping up, e.g. during the tutorial
 
 signals:
-	void engineMoveRequested(const Position& position, int depth);	//the engine's side is to move and the game isn't over, depth in plies
+	void engineMoveRequested(const Position& position);	//the engine's side is to move and the game isn't over
+	void searchSettingsChanged();	//limit or captures: a search that is running starts over with them
+	void moveNowRequested();	//the engine should play the best move it has right now
 	void focusModeRequested(bool focus);	//the focus button was clicked
 	void newGameRequested(Color userColor);	//the board has to go back to the start, the game is running already
 	void analysisRequested();	//after a game: look at it in the analysis

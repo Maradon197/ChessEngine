@@ -42,12 +42,17 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	auto* depthLayout = new QVBoxLayout(depthSettings);
 	depthLayout->setContentsMargins(0, 0, 0, 0);
 	depthLayout->setSpacing(4);
-	searchSettings = new SearchSettingsWidget(tr("Analysis depth"),
+	searchSettings = new SearchSettingsWidget(
 		tr("How many half-moves the engine searches for the score and its arrow. Deeper is more exact, but slower."),
+		tr("How long the engine thinks about every position for the score and its arrow. It looks one half-move deeper "
+			"after the other and shows the deepest result it finished in time."),
 		QStringLiteral("engine/analysis"), DEFAULT_ANALYSIS_DEPTH, depthSettings);
 	depthLayout->addWidget(searchSettings);
-	connect(searchSettings, &SearchSettingsWidget::depthChanged, this, &AnalysisSidebar::searchDepthChanged);
+	connect(searchSettings, &SearchSettingsWidget::limitChanged, this, &AnalysisSidebar::searchLimitChanged);
 	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &AnalysisSidebar::quiescenceDepthChanged);
+	connect(searchSettings, &SearchSettingsWidget::moveNowRequested, this, &AnalysisSidebar::moveNowRequested);
+	searchSettings->setMoveNowText(tr("The engine stops analysing this position: its arrow and score show the best move "
+		"it has found so far. It analyses again when the position changes."));
 
 	engineArrow = new QCheckBox(tr("Show the engine's arrow"), depthSettings);
 	engineArrow->setFocusPolicy(Qt::NoFocus);
@@ -121,8 +126,8 @@ bool AnalysisSidebar::isShown() const {
 	return shown;
 }
 
-int AnalysisSidebar::getSearchDepth() const {
-	return searchSettings->getDepth();
+EngineSearchLimit AnalysisSidebar::getSearchLimit() const {
+	return searchSettings->getLimit();
 }
 
 int AnalysisSidebar::getQuiescenceDepth() const {
@@ -135,6 +140,10 @@ bool AnalysisSidebar::isEngineArrowShown() const {
 
 void AnalysisSidebar::setSearchRecorder(SearchRecorder& recorder) {
 	searchStatus->setRecorder(recorder);
+}
+
+void AnalysisSidebar::setEngineThinking(bool thinking) {
+	searchSettings->setEngineThinking(thinking);
 }
 
 void AnalysisSidebar::setSearchStatusShown(bool shown) {

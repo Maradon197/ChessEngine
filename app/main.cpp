@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -210,10 +211,24 @@ void showSearchScore(Doorman& doorman, EvalValue score, Color sideToMove) {
 //analysis with arrows drawn: only the moves the user drew are searched, each from the position after it, one ply
 //less deep. The searcher can't restrict its root moves, so the root is done here; the recorder is told about it
 //like the searcher would, so the search window shows the same tree shape
-SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, BoardState board, LegalMoveGenerator generator,
-	Evaluator evaluator, int depth, const std::vector<Move>& candidates) {
+//deadline: a timed search's end, nullopt for none. @return: nullopt if stopped (time up or stop flag) before all
+//candidates were searched, the observer then didn't get the cut-off candidate's leaveNode
+std::optional<SearchResult> searchCandidatesToDepth(Searcher& searcher, SearchObserver& observer, BoardState& board,
+	LegalMoveGenerator& generator, Evaluator& evaluator, int depth, const std::vector<Move>& candidates,
+	std::optional<std::chrono::steady_clock::time_point> deadline) {
 	SearchResult best{0, SearchLimits::MINUS_INFINITY, depth};
 	for (Move move : candidates) {
+		std::int64_t timeMs = SearchLimits::NO_SEARCH_TIME_LIMIT;
+		if (deadline) {
+			const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - std::chrono::steady_clock::now()).count();
+			if (left <= 0) {
+				return std::nullopt;
+			}
+			timeMs = left;
+		}
+		if (searcher.isStopRequested()) {
+			return std::nullopt;
+		}
 		const SearchInfo info{depth - 1, 1, -SearchLimits::PLUS_INFINITY, -best.evaluation, std::nullopt};
 		observer.enterNode(move, info);
 		board.makeMove(move);
@@ -227,13 +242,42 @@ SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, Boar
 		} else if (depth <= 1) {
 			score = -evaluator.overallScore(position);
 		} else {
-			score = -searcher.searchPosition(board, generator, evaluator, depth - 1, SearchLimits::NO_SEARCH_TIME_LIMIT).evaluation;
+			score = -searcher.searchPosition(board, generator, evaluator, depth - 1, timeMs).evaluation;
+			if (searcher.wasStopped()) {
+				board.unmakeMove();
+				return std::nullopt;
+			}
 		}
 		board.unmakeMove();
 		observer.leaveNode(score);
 		if (score > best.evaluation) {
 			best.bestMove = move;
 			best.evaluation = score;
+		}
+	}
+	return best;
+}
+
+//limit: a fixed depth searches the candidates once; a timed search deepens ply by ply like the searcher does
+//and keeps the deepest iteration that got through all candidates in time
+SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, BoardState board, LegalMoveGenerator generator,
+	Evaluator evaluator, const EngineSearchLimit& limit, const std::vector<Move>& candidates) {
+	if (!limit.isTimed()) {
+		return searchCandidatesToDepth(searcher, observer, board, generator, evaluator, limit.depth, candidates, std::nullopt)
+			.value_or(SearchResult{candidates.front(), SearchLimits::MINUS_INFINITY, 0});	//only if stopped: dropped anyway
+	}
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit.timeMs);
+	SearchResult best{candidates.front(), SearchLimits::MINUS_INFINITY, 0};
+	for (int depth = 1; depth <= SearchLimits::MAX_DEPTH; ++depth) {
+		observer.beginIteration(depth);
+		const std::optional<SearchResult> iteration = searchCandidatesToDepth(searcher, observer, board, generator, evaluator,
+			depth, candidates, deadline);
+		if (!iteration) {
+			break;
+		}
+		best = *iteration;
+		if (std::abs(best.evaluation) >= -SearchLimits::MATE - SearchLimits::MAX_DEPTH) {
+			break;	//a forced mate doesn't change with more depth
 		}
 	}
 	return best;
@@ -374,7 +418,8 @@ int main(int argc, char* argv[]) {
 	//	play view		the engine's side is to move: the answer is played like a user move, the board is locked meanwhile
 	//	analysis view	every position is searched: overall score and an arrow for the best move, both live while searching
 	//the answer comes back to the GUI thread and is dropped if it is outdated; a request while a search runs is
-	//remembered and started afterwards (searches can't be stopped yet)
+	//remembered and started afterwards, and if the running search is outdated it gets stopped so that's soon
+	//each view has its own search limit: a depth in plies, or a thinking time the engine deepens in (iterative deepening)
 	enum class SearchPurpose { PLAY, ANALYSIS };
 	Searcher searcher;
 	SearchRecorder searchRecorder;	//writes down what the search does, for the search window (W) and the live arrow
@@ -384,6 +429,7 @@ int main(int argc, char* argv[]) {
 	bool engineThinking = false;
 	bool searchAgain = false;	//asked again while thinking
 	SearchPurpose runningPurpose = SearchPurpose::PLAY;
+	unsigned runningVersion = 0;	//the positionVersion the running search answers
 	std::vector<Move> searchedCandidates;	//analysis: the moves of the last search, empty for all
 
 	//the engine's own annotations: its arrow if the user wants it (not while a principle of the card is shown instead)
@@ -515,21 +561,29 @@ int main(int argc, char* argv[]) {
 		engineThinking = true;
 		searchAgain = false;
 		runningPurpose = purpose;
+		window.setEngineThinking(true, purpose == SearchPurpose::PLAY ? ViewMode::PLAY : ViewMode::ANALYSIS);
 		const unsigned version = positionVersion;
-		const int depth = purpose == SearchPurpose::PLAY ? window.getPlayDepth() : window.getAnalysisDepth();
+		runningVersion = version;
+		const EngineSearchLimit limit = purpose == SearchPurpose::PLAY ? window.getPlaySearchLimit() : window.getAnalysisSearchLimit();
+		//timed: the searcher deepens until the time is up (the recorder starts at depth 1 and follows the iterations)
+		const int depth = limit.isTimed() ? SearchLimits::ITERATIVE_DEEPENING : limit.depth;
+		const std::int64_t timeMs = limit.isTimed() ? limit.timeMs : SearchLimits::NO_SEARCH_TIME_LIMIT;
 		const NodeId origin = doorman.getCurrentTreeNode();
 		searchedCandidates = purpose == SearchPurpose::ANALYSIS ? getCandidates() : std::vector<Move>{};
 		const int quiescenceDepth = purpose == SearchPurpose::PLAY ? window.getPlayQuiescenceDepth() : window.getAnalysisQuiescenceDepth();
 		searcher.setMaxQuiescenceDepth(quiescenceDepth);
-		searchThread = std::thread([&, version, depth, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
+		searcher.clearStopSearchFlag();	//here on the GUI thread: a stop that comes right after this still counts
+		searchThread = std::thread([&, version, depth, timeMs, limit, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
 			boardCopy = board, generatorCopy = legalMoveGenerator, evaluatorCopy = evaluator]() mutable {
-			searchRecorder.begin(boardCopy, depth, origin, version, candidates, quiescenceDepth);
+			searchRecorder.begin(boardCopy, limit.isTimed() ? 1 : depth, origin, version, candidates, quiescenceDepth,
+				limit.isTimed() ? limit.timeMs : 0);
 			const SearchResult result = candidates.empty()
-				? searcher.searchPosition(boardCopy, generatorCopy, evaluatorCopy, depth, SearchLimits::NO_SEARCH_TIME_LIMIT)
-				: searchCandidates(searcher, searchRecorder, boardCopy, generatorCopy, evaluatorCopy, depth, candidates);
+				? searcher.searchPosition(boardCopy, generatorCopy, evaluatorCopy, depth, timeMs)
+				: searchCandidates(searcher, searchRecorder, boardCopy, generatorCopy, evaluatorCopy, limit, candidates);
 			searchRecorder.finish(result);
 			QMetaObject::invokeMethod(&doorman, [&, version, purpose, result] {
 				engineThinking = false;
+				window.setEngineThinking(false, ViewMode::ANALYSIS);
 				const bool again = searchAgain;
 				searchAgain = false;
 				const bool current = version == positionVersion && purpose == getViewPurpose();
@@ -575,6 +629,9 @@ int main(int argc, char* argv[]) {
 		}
 		if (engineThinking) {
 			searchAgain = true;
+			if (runningVersion != positionVersion || runningPurpose != purpose) {
+				searcher.setStopSearchFlag();	//it answers an old question: cut it short, its answer gets dropped anyway
+			}
 			return;
 		}
 		startSearch(purpose);
@@ -600,8 +657,8 @@ int main(int argc, char* argv[]) {
 	});
 	liveTimer.start();
 
-	//play view: the engine's side is to move (the depth is read from the window when the search starts)
-	QObject::connect(&doorman, &Doorman::engineMoveRequested, &doorman, [&](const Position&, int) {
+	//play view: the engine's side is to move (the search limit is read from the window when the search starts)
+	QObject::connect(&doorman, &Doorman::engineMoveRequested, &doorman, [&](const Position&) {
 		requestSearch();
 	});
 
@@ -627,10 +684,27 @@ int main(int argc, char* argv[]) {
 		updateExplanations();
 	});
 
-	QObject::connect(&window, &MainWindow::analysisDepthChanged, &doorman, [&](int) {
+	QObject::connect(&window, &MainWindow::analysisSearchLimitChanged, &doorman, [&](const EngineSearchLimit&) {
 		++positionVersion;
 		requestSearch();
 	});
+	//play view: a new limit or capture depth while the engine thinks: it starts over with them
+	QObject::connect(&window, &MainWindow::playSearchSettingsChanged, &doorman, [&] {
+		if (engineThinking && runningPurpose == SearchPurpose::PLAY) {
+			++positionVersion;	//the running search answers the old question now: stopped, dropped, asked again
+			requestSearch();
+		}
+	});
+
+	//"Move now" in either view: the running search stops and its best move so far counts as its answer
+	//(play view: the engine plays it, analysis: arrow and score; nothing is asked again for the same position)
+	QObject::connect(&window, &MainWindow::moveNowRequested, &doorman, [&] {
+		if (engineThinking && runningVersion == positionVersion && runningPurpose == getViewPurpose()) {
+			searchAgain = false;
+			searcher.setStopSearchFlag();
+		}
+	});
+
 	QObject::connect(&window, &MainWindow::analysisQuiescenceDepthChanged, &doorman, [&](int) {
 		++positionVersion;
 		requestSearch();
@@ -734,7 +808,8 @@ int main(int argc, char* argv[]) {
 	}
 	const int exitCode = QApplication::exec();
 	if (searchThread.joinable()) {
-		searchThread.join();	//the search can't be stopped yet, closing mid-search waits for it to finish
+		searcher.setStopSearchFlag();	//closing mid-search: it ends at its next node
+		searchThread.join();
 	}
 	return exitCode;
 }

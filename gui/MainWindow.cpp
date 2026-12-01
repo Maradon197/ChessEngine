@@ -109,8 +109,11 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 		raise();
 		activateWindow();
 	});
-	connect(sidebar, &AnalysisSidebar::searchDepthChanged, this, &MainWindow::analysisDepthChanged);
+	connect(sidebar, &AnalysisSidebar::searchLimitChanged, this, &MainWindow::analysisSearchLimitChanged);
 	connect(sidebar, &AnalysisSidebar::quiescenceDepthChanged, this, &MainWindow::analysisQuiescenceDepthChanged);
+	connect(sidebar, &AnalysisSidebar::moveNowRequested, this, &MainWindow::moveNowRequested);
+	connect(playView, &PlayView::searchSettingsChanged, this, &MainWindow::playSearchSettingsChanged);
+	connect(playView, &PlayView::moveNowRequested, this, &MainWindow::moveNowRequested);
 	connect(sidebar, &AnalysisSidebar::engineArrowShownChanged, this, &MainWindow::engineArrowShownChanged);
 	connect(searchWindow, &SearchWindow::shownChanged, sidebar, [this](bool shown) {
 		sidebar->setSearchStatusShown(!shown);
@@ -166,12 +169,17 @@ void MainWindow::setSearchRecorder(SearchRecorder& recorder) {
 	playView->setSearchRecorder(recorder);
 }
 
-int MainWindow::getPlayDepth() const {
-	return playView->getSearchDepth();
+void MainWindow::setEngineThinking(bool thinking, ViewMode view) {
+	sidebar->setEngineThinking(thinking && view == ViewMode::ANALYSIS);
+	playView->setEngineThinking(thinking && view == ViewMode::PLAY);
 }
 
-int MainWindow::getAnalysisDepth() const {
-	return sidebar->getSearchDepth();
+EngineSearchLimit MainWindow::getPlaySearchLimit() const {
+	return playView->getSearchLimit();
+}
+
+EngineSearchLimit MainWindow::getAnalysisSearchLimit() const {
+	return sidebar->getSearchLimit();
 }
 
 int MainWindow::getPlayQuiescenceDepth() const {

@@ -23,6 +23,7 @@ qt_add_library(ChessGui STATIC
     PlayGameOverlay.hpp     PlayGameOverlay.cpp
     GameLibrary.hpp         GameLibrary.cpp
     GameListSidebar.hpp     GameListSidebar.cpp
+    PillSwitch.hpp          PillSwitch.cpp
     ModeSwitch.hpp          ModeSwitch.cpp
     TutorialOverlay.hpp     TutorialOverlay.cpp
     TutorialLessons.cpp

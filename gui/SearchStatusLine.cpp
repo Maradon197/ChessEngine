@@ -74,6 +74,8 @@ void SearchStatusLine::poll() {
 		haveSearch = true;
 		finished = snapshot->finished;
 		seconds = snapshot->seconds;
+		depth = snapshot->depth;
+		timeLimitMs = snapshot->timeLimitMs;
 
 		searchedMoves = 0;
 		for (const SearchTreeNode& node : snapshot->nodes) {
@@ -144,7 +146,10 @@ void SearchStatusLine::paintEvent(QPaintEvent* event) {
 	painter.drawEllipse(QPointF(x + 3.5, y + lineHeight / 2), 3.5, 3.5);
 	x += 11;
 	QString status = !haveSearch ? tr("Engine idle") : finished ? tr("Done") : tr("Thinking");
-	if (haveSearch) {
+	if (haveSearch && timeLimitMs > 0) {	//timed: how deep it got, and the time against its budget
+		status += QString::fromUtf8(" · d%1 · %2/%3 s · %4").arg(depth).arg(seconds, 0, 'f', 1)
+			.arg(timeLimitMs / 1000.0, 0, 'g', 3).arg(formatRate(rate));
+	} else if (haveSearch) {
 		status += QString::fromUtf8(" · %1 s · %2").arg(seconds, 0, 'f', 1).arg(formatRate(rate));
 	}
 	painter.setPen(withAlpha(text, 190));

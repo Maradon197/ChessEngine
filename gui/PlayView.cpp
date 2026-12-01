@@ -78,9 +78,15 @@ PlayView::PlayView(Doorman& doorman, KeyBindings& keyBindings, QWidget* parent)
 	auto* settingsLayout = new QVBoxLayout(engineSettings);
 	settingsLayout->setContentsMargins(0, 0, 0, 0);
 	settingsLayout->setSpacing(4);
-	searchSettings = new SearchSettingsWidget(tr("Engine depth"),
+	searchSettings = new SearchSettingsWidget(
 		tr("How many half-moves the engine looks ahead. Deeper is stronger, but slower."),
+		tr("How long the engine thinks about each move. It looks one half-move deeper after the other and plays "
+			"the best move of the deepest search it finished in time."),
 		QStringLiteral("engine/play"), DEFAULT_SEARCH_DEPTH, engineSettings);
+	searchSettings->setMoveNowText(tr("The engine stops thinking and plays the best move it has found so far."));
+	connect(searchSettings, &SearchSettingsWidget::limitChanged, this, &PlayView::searchSettingsChanged);
+	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &PlayView::searchSettingsChanged);
+	connect(searchSettings, &SearchSettingsWidget::moveNowRequested, this, &PlayView::moveNowRequested);
 	settingsLayout->addWidget(searchSettings);
 	searchStatus = new SearchStatusLine(engineSettings);
 	settingsLayout->addSpacing(6);
@@ -177,7 +183,7 @@ void PlayView::setActive(bool isActive) {
 	const Position position = doorman.getPosition();
 	rememberPosition(position);
 	if (position.side_to_move != userColor && doorman.getGameStatus().result == GameResult::NONE) {
-		emit engineMoveRequested(position, getSearchDepth());
+		emit engineMoveRequested(position);
 	}
 }
 
@@ -190,8 +196,8 @@ QWidget* PlayView::getEngineSettings() const {
 	return engineSettings;
 }
 
-int PlayView::getSearchDepth() const {
-	return searchSettings->getDepth();
+EngineSearchLimit PlayView::getSearchLimit() const {
+	return searchSettings->getLimit();
 }
 
 int PlayView::getQuiescenceDepth() const {
@@ -200,6 +206,10 @@ int PlayView::getQuiescenceDepth() const {
 
 void PlayView::setSearchRecorder(SearchRecorder& recorder) {
 	searchStatus->setRecorder(recorder);
+}
+
+void PlayView::setEngineThinking(bool thinking) {
+	searchSettings->setEngineThinking(thinking);
 }
 
 void PlayView::setSearchStatusShown(bool shown) {
@@ -258,7 +268,7 @@ void PlayView::checkPosition() {
 	}
 	rememberPosition(position);
 	if (position.side_to_move != userColor && doorman.getGameStatus().result == GameResult::NONE) {
-		emit engineMoveRequested(position, getSearchDepth());
+		emit engineMoveRequested(position);
 	}
 }
 

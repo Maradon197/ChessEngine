@@ -10,14 +10,15 @@ SearchRecorder::SearchRecorder() {
 }
 
 void SearchRecorder::begin(const BoardState& rootBoard, int searchDepth, NodeId searchOrigin, unsigned searchTag,
-	const std::vector<Move>& searchedRootMoves, int searchQuiescenceDepth) {
-	nodes.clear();
+	const std::vector<Move>& searchedRootMoves, int searchQuiescenceDepth, int searchTimeLimitMs) {
 	root = rootBoard;
 	depth = searchDepth;
+	timeLimitMs = searchTimeLimitMs;
 	quiescenceDepth = searchQuiescenceDepth;
+	completedNodes.clear();
+	completedDepth = 0;
 	deepestPly = 0;
 	totalNodes = 1;
-	truncated = false;
 	bestMove = 0;
 	bestScore = 0;
 	bestMoveSoFar = 0;
@@ -26,6 +27,14 @@ void SearchRecorder::begin(const BoardState& rootBoard, int searchDepth, NodeId 
 	tag = searchTag;
 	rootMoves = searchedRootMoves;
 	startTime = std::chrono::steady_clock::now();
+	startTree();
+	publish(false);	//the window shows the new search right away
+}
+
+void SearchRecorder::startTree() {
+	nodes.clear();
+	nodes.reserve(NODE_BUDGET + 1);	//no-op once the buffer has the room (it swaps with completedNodes)
+	truncated = false;
 	++searchId;
 
 	SearchTreeNode rootNode;
@@ -35,7 +44,30 @@ void SearchRecorder::begin(const BoardState& rootBoard, int searchDepth, NodeId 
 	top = 0;
 	frames[0] = {};
 	frames[0].node = 0;
-	publish(false);	//the window shows the new search right away
+}
+
+void SearchRecorder::finishRoot(EvalValue score) {
+	SearchTreeNode& rootNode = nodes.front();
+	rootNode.score = score;
+	rootNode.subtreeNodes = frames[0].subtreeNodes;
+	rootNode.searchedChildren = frames[0].searchedChildren;
+	rootNode.finished = true;
+	recordLine(frames[0]);
+}
+
+void SearchRecorder::beginIteration(int iterationDepth) {
+	if (top != 0) {
+		return;	//only between two searches of the root
+	}
+	if (nodes.size() > 1) {	//the iteration before is complete: keep it aside, the next one gets a fresh tree
+		finishRoot(bestScoreSoFar);
+		completedNodes.swap(nodes);
+		completedDepth = depth;
+		completedTruncated = truncated;
+		startTree();
+	}
+	depth = iterationDepth;
+	publish(false);
 }
 
 void SearchRecorder::finish(const SearchResult& result) {
@@ -43,16 +75,53 @@ void SearchRecorder::finish(const SearchResult& result) {
 	bestScore = result.evaluation;
 	bestMoveSoFar = result.bestMove;
 	bestScoreSoFar = result.evaluation;
+	cutShort = false;
 	if (top >= 0) {
-		SearchTreeNode& rootNode = nodes.front();
-		rootNode.score = result.evaluation;
-		rootNode.subtreeNodes = frames[0].subtreeNodes;
-		rootNode.searchedChildren = frames[0].searchedChildren;
-		rootNode.finished = true;
-		recordLine(frames[0]);
+		cutShort = top > 0;	//stopped: the nodes on the way down never got their leaveNode
+		finishRoot(result.evaluation);
+		if (cutShort) {
+			dropUnfinishedNodes();
+		}
 	}
+	//stopped before this tree had a result (fixed depth: the answer comes from an earlier, unrecorded depth)
+	cutShort = cutShort || result.calculatedDepth < depth;
+	//timed search, stopped before the last iteration had anything to say: its complete predecessor is the result
+	if (result.calculatedDepth < depth && !completedNodes.empty()) {
+		nodes.swap(completedNodes);
+		depth = completedDepth;
+		nodes.front().score = result.evaluation;
+		truncated = completedTruncated;
+		cutShort = false;
+		++searchId;
+	}
+	completedNodes.clear();
 	top = -1;
 	publish(true);
+}
+
+void SearchRecorder::dropUnfinishedNodes() {
+	//parents come before their children: one pass, every node knows by then whether its parent stays
+	std::vector<std::int32_t> newIndex(nodes.size(), -1);
+	std::size_t kept = 0;
+	for (std::size_t index = 0; index < nodes.size(); ++index) {
+		SearchTreeNode node = nodes[index];
+		if (index > 0) {
+			const std::int32_t parent = newIndex[static_cast<std::size_t>(node.parent)];
+			if (!node.finished || parent < 0) {
+				continue;
+			}
+			node.parent = parent;
+		}
+		newIndex[index] = static_cast<std::int32_t>(kept);
+		nodes[kept++] = node;
+	}
+	nodes.resize(kept);
+	std::uint16_t rootChildren = 0;
+	for (std::size_t index = 1; index < nodes.size(); ++index) {
+		rootChildren += nodes[index].parent == 0;
+	}
+	nodes.front().searchedChildren = std::max(rootChildren, nodes.front().searchedChildren > 0
+		? static_cast<std::uint16_t>(nodes.front().searchedChildren - 1) : std::uint16_t{0});	//the cut-off one doesn't count
 }
 
 void SearchRecorder::enterNode(Move move, const SearchInfo& childInfo) {
@@ -167,6 +236,7 @@ void SearchRecorder::publish(bool finished) {
 	copy->tag = tag;
 	copy->root = root;
 	copy->depth = depth;
+	copy->timeLimitMs = timeLimitMs;
 	copy->quiescenceDepth = quiescenceDepth;
 	copy->rootMoves = rootMoves;
 	copy->nodes = nodes;
@@ -186,6 +256,7 @@ void SearchRecorder::publish(bool finished) {
 	copy->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - startTime).count();
 	copy->finished = finished;
 	copy->truncated = truncated;
+	copy->cutShort = finished && cutShort;
 	copy->bestMove = bestMove;
 	copy->bestScore = bestScore;
 	copy->bestMoveSoFar = bestMoveSoFar;

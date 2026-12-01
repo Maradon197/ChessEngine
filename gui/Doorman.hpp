@@ -109,7 +109,7 @@ signals:
 	void treeNodeSelected(NodeId id, const Position& position);	//board already shows the position
 	void principleEnabledChanged(const std::string& title, bool enabled);	//user switched a principle on or off
 	void explanationPicked(const ExplanationPick& pick);	//a principle row of the "why this move" card was clicked, move 0: unpicked
-	void engineMoveRequested(const Position& position, int depth);	//play view: the engine's side is to move, search depth plies and answer like a user move
+	void engineMoveRequested(const Position& position);	//play view: the engine's side is to move, search (limit from the play view) and answer like a user move
 
 private:
 	template <typename Function>

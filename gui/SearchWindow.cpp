@@ -94,7 +94,14 @@ protected:
 			const SearchSnapshot& snapshot = model->getSnapshot();
 			const bool done = snapshot.finished;
 			tiles.push_back({done ? tr("Done") : tr("Thinking"), tr("status"), done ? BEST_COLOR : SEARCHING_COLOR});
-			tiles.push_back({QString::number(snapshot.depth), tr("Maximum depth"), {}});
+			//timed: it deepens until the time is up; cut short: the shown depth wasn't searched for every root move
+			QString depthCaption = snapshot.timeLimitMs <= 0 ? tr("Maximum depth")
+				: done ? tr("Depth reached · %1 s").arg(snapshot.timeLimitMs / 1000.0, 0, 'g', 3)
+				: tr("Iteration · %1 s").arg(snapshot.timeLimitMs / 1000.0, 0, 'g', 3);
+			if (snapshot.cutShort) {
+				depthCaption += tr(" · cut short");
+			}
+			tiles.push_back({QString::number(snapshot.depth), depthCaption, {}});
 			const QString current = snapshot.currentPly > snapshot.depth	//in the quiescence search behind the horizon
 				? QString("%1 +%2").arg(snapshot.depth).arg(snapshot.currentPly - snapshot.depth) : QString::number(snapshot.currentPly);
 			tiles.push_back({done ? QString::fromUtf8("–") : current,

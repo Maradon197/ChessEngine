@@ -1,8 +1,9 @@
 #include "Searcher.hpp"
 #include "SearchObserver.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
-#include<algorithm>
 
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
@@ -102,13 +103,17 @@ void Searcher::setStopSearchFlag() {
 }
 
 bool Searcher::shouldStop() {
-	if (stopSearchFlag.load(std::memory_order_relaxed))
+	if (stopped)
 		return true;
-	if ((++nodeCount & 2047) != 0)		//clock is only checked every other 2048 nodes
+	if (stopSearchFlag.load(std::memory_order_relaxed)) {
+		stopped = true;
+		return true;
+	}
+	if ((++nodeCount & 2047) != 0)		//the clock is only checked every 2048 nodes
 		return false;
 	if ((limits.maxNodes != SearchLimits::NO_SEARCH_NODE_LIMIT && nodeCount >= limits.maxNodes)
 		|| (hasDeadline && std::chrono::steady_clock::now() >= deadline)) {
-		stopSearchFlag = true;
+		stopped = true;		//only this search: the outside flag stays as it is
 		return true;
 	}
 	return false;
@@ -200,7 +205,7 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 		//And way dooooown we goo
 		if (observer) observer->enterNode(move, child_node);
 		EvalValue search_result = - recursiveSearch(child_node);
-		if (observer) observer->leaveNode(search_result);
+		if (observer && !stopped) observer->leaveNode(search_result);	//after a stop the score is garbage
 
 		board.unmakeMove();
 		followingPv = false;
@@ -258,7 +263,7 @@ EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 			-node.mostAllowedScore, -node.minGuaranteedScore };
 		if (observer) observer->enterNode(move, child);
 		EvalValue score = -quiescenceRecursiveSearch(child);
-		if (observer) observer->leaveNode(score);
+		if (observer && !stopped) observer->leaveNode(score);
 
 		board.unmakeMove();
 
@@ -286,12 +291,12 @@ bool Searcher::searchRootIteration(MoveList& root_moves, EvalValue root_scores[]
 
 		if (observer) observer->enterNode(move, first_child);
 		EvalValue search_result = -recursiveSearch(first_child);
-		if (observer) observer->leaveNode(search_result);
+		if (observer && !stopped) observer->leaveNode(search_result);
 
 		board.unmakeMove();
 		followingPv = false;
 
-		if (stopSearchFlag)
+		if (stopped)
 			break;		//this move's score is garbage
 
 		root_scores[i] = search_result;
@@ -308,7 +313,7 @@ bool Searcher::searchRootIteration(MoveList& root_moves, EvalValue root_scores[]
 		out.calculatedDepth = depth;
 		out.previousPrincipalVariation.assign(pvTable[0], pvTable[0] + pvLength[0]);
 	}
-	return !stopSearchFlag;
+	return !stopped;
 }
 
 
@@ -317,7 +322,7 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 	
 	const int target_depth = std::clamp(depth, 1, SearchLimits::ITERATIVE_DEEPENING);
 
-	stopSearchFlag = false;
+	stopped = false;	//the outside flag is NOT cleared here: a stop that comes before the search starts still counts
 	nodeCount = 0;
 	previousPvLength = 0;
 	followingPv = false;
@@ -337,9 +342,14 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 	if (root_moves.count > 0)
 		result.bestMove = root_moves.moves[0];	//fallback if even depth 1 gets stopped
 
+	//the observer sees one tree per reported iteration: a fixed depth only reports its last one,
+	//an open-ended search (by time) reports all of them, each announced with beginIteration
+	const bool open_ended = target_depth == SearchLimits::ITERATIVE_DEEPENING;
 	SearchObserver* const saved_observer = observer;
 	for (int d = 1; d <= target_depth; ++d) {
-		observer = (d == target_depth) ? saved_observer : nullptr;	//see step 8
+		observer = (open_ended || d == target_depth) ? saved_observer : nullptr;
+		if (open_ended && observer)
+			observer->beginIteration(d);
 
 		if (!searchRootIteration(root_moves, root_scores, d, result))
 			break;

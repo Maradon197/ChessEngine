@@ -727,7 +727,8 @@ void SearchTreeView::showItemTip(int index, QPoint globalPos) {
 		text += "<br><span style='color:gray'>" + tr("Window when searched: α %1, β %2 (mover's view)")
 			.arg(SearchTreeModel::formatScore(alpha), SearchTreeModel::formatScore(beta)) + "</span>";
 	}
-	const double share = 100.0 * data.subtreeNodes / std::max<std::uint64_t>(1, tree.getSnapshot().totalNodes);
+	//share of this tree (a timed search's earlier iterations count in totalNodes, but not here)
+	const double share = 100.0 * data.subtreeNodes / std::max<std::uint64_t>(1, tree.getNode(0).subtreeNodes);
 	text += "<br><span style='color:gray'>" + tr("%1 nodes searched below (%2% of the search)")
 		.arg(formatCount(data.subtreeNodes)).arg(share, 0, 'f', share < 1 ? 2 : 1) + "</span>";
 	if (item.hiddenRecorded > 0) {

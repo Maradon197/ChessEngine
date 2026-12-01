@@ -79,7 +79,8 @@ private:
 	void storePv(int ply, Move m);
 	bool searchRootIteration(MoveList& root_moves, EvalValue root_scores[], int depth, SearchResult& out);
 
-	std::atomic<bool> stopSearchFlag{ false };
+	std::atomic<bool> stopSearchFlag{ false };	//from outside (GUI thread): stays set until clearStopSearchFlag()
+	bool stopped = false;						//this search got stopped (by the flag or the clock), reset per search
 	static constexpr int MAX_PLIES = SearchLimits::MAX_DEPTH + 1;
 	Move pvTable[MAX_PLIES][MAX_PLIES] = {};		//TODO: proper hashing so this monster can go
 	int pvLength[MAX_PLIES] = {};
@@ -101,10 +102,18 @@ private:
 	EvalValue quiescenceRecursiveSearch(SearchInfo current_info);
 
 public:
+	//stopping from another thread: the running search returns its best result so far as soon as possible,
+	//and every later searchPosition stops right away too, until the flag is cleared again
 	void setStopSearchFlag();
+	void clearStopSearchFlag() { stopSearchFlag.store(false); }		//before starting a search that may be stopped
+	bool isStopRequested() const { return stopSearchFlag.load(std::memory_order_relaxed); }
+	bool wasStopped() const { return stopped; }						//the last searchPosition ended early (flag or time)
+
 	void setObserver(SearchObserver* new_observer) { observer = new_observer; }
 	void setMaxQuiescenceDepth(int depth) { maxQuiescenceDepth = std::clamp(depth, 0, SearchLimits::MAX_QUIESCENCE_DEPTH); }	//only set while not searching
-	SearchResult searchPosition(BoardState& board, LegalMoveGenerator& gen, 
+	//depth: plies, or SearchLimits::ITERATIVE_DEEPENING to go on until stopped (max_time_ms or the flag)
+	//max_time_ms: SearchLimits::NO_SEARCH_TIME_LIMIT or a time budget, the result is the deepest one found in time
+	SearchResult searchPosition(BoardState& board, LegalMoveGenerator& gen,
 		Evaluator& eval, int depth, int64_t max_time_ms);
 };
 

@@ -49,11 +49,29 @@ enum class KeyMode {TOGGLE, HOLD};
 //the two pages of the main window: everything for analysing, or just the board for playing the engine
 enum class ViewMode {ANALYSIS, PLAY};
 
-//how far the engine looks ahead in the play view, in plies (half-moves); chosen on the slider there
+//how far the engine looks ahead, in plies (half-moves); chosen on the slider in the play view and the analysis
 constexpr int MIN_SEARCH_DEPTH = 1;
-constexpr int MAX_SEARCH_DEPTH = 10;	//no iterative deepening and no stopping yet: the top end is slow
+constexpr int MAX_SEARCH_DEPTH = 10;	//a fixed depth always finishes, however long it takes: the top end is slow
 constexpr int DEFAULT_SEARCH_DEPTH = 5;
 constexpr int DEFAULT_ANALYSIS_DEPTH = 4;
+
+//or how long the engine may think: it deepens one ply after the other and plays the deepest result it has in time
+//the slider picks one of these steps
+inline constexpr std::array<int, 11> SEARCH_TIME_STEPS_MS = {
+	500, 1000, 2000, 3000, 5000, 10000, 15000, 20000, 30000, 45000, 60000};
+constexpr int DEFAULT_SEARCH_TIME_MS = 5000;
+
+//what limits a search: the "Depth | Time" pill above the slider
+enum class SearchLimitMode {DEPTH, TIME};
+
+struct EngineSearchLimit {
+	SearchLimitMode mode = SearchLimitMode::DEPTH;
+	int depth = DEFAULT_SEARCH_DEPTH;	//plies, used in DEPTH mode
+	int timeMs = DEFAULT_SEARCH_TIME_MS;	//used in TIME mode
+
+	bool isTimed() const { return mode == SearchLimitMode::TIME; }
+	bool operator==(const EngineSearchLimit& other) const = default;
+};
 //plies of captures behind the horizon (quiescence search), 0 = off
 constexpr int MIN_QUIESCENCE_DEPTH = 0;
 constexpr int MAX_QUIESCENCE_DEPTH = 12;

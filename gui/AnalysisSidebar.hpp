@@ -3,6 +3,8 @@
 
 #include <QWidget>
 
+#include "GuiTypes.hpp"
+
 class Doorman;
 class KeyBindings;
 class QCheckBox;
@@ -23,17 +25,19 @@ public:
 	void setShown(bool shown);
 	bool isShown() const;
 
-	int getSearchDepth() const;	//how deep the engine analyses every position, in plies
+	EngineSearchLimit getSearchLimit() const;	//how deep or how long the engine analyses every position
 	int getQuiescenceDepth() const;	//plies of captures behind that, 0 = off
 	bool isEngineArrowShown() const;	//the engine draws its best move
 
 	void setSearchRecorder(SearchRecorder& recorder);
 	void setSearchStatusShown(bool shown);	//the small search status, while the search window is closed
+	void setEngineThinking(bool thinking);	//the engine analyses: "Move now" works
 
 signals:
-	void searchDepthChanged(int depth);
+	void searchLimitChanged(const EngineSearchLimit& limit);
 	void quiescenceDepthChanged(int depth);
 	void engineArrowShownChanged(bool shown);
+	void moveNowRequested();	//stop analysing, show the best move found so far
 
 protected:
 	void resizeEvent(QResizeEvent* event) override;

@@ -50,8 +50,9 @@ public:
 	void startTutorial();	//on the first start and from the toolbar button
 
 	void setSearchRecorder(SearchRecorder& recorder);	//what the search window (W) shows
-	int getPlayDepth() const;	//the engine's search depth in the play view, plies
-	int getAnalysisDepth() const;	//and in the analysis
+	void setEngineThinking(bool thinking, ViewMode view);	//the engine searches for this view ("Move now" there), false: idle
+	EngineSearchLimit getPlaySearchLimit() const;	//how deep or how long the engine thinks in the play view
+	EngineSearchLimit getAnalysisSearchLimit() const;	//and in the analysis
 	int getPlayQuiescenceDepth() const;	//plies of captures behind the horizon, 0 = off
 	int getAnalysisQuiescenceDepth() const;
 	bool isEngineArrowShown() const;	//analysis: the engine draws its best move
@@ -65,8 +66,10 @@ public:
 
 signals:
 	void viewModeChanged(ViewMode mode);
-	void analysisDepthChanged(int depth);
+	void analysisSearchLimitChanged(const EngineSearchLimit& limit);
 	void analysisQuiescenceDepthChanged(int depth);
+	void playSearchSettingsChanged();	//play view: limit or captures changed
+	void moveNowRequested();	//either view: the running search should answer now
 	void engineArrowShownChanged(bool shown);
 	void searchLineChosen(NodeId origin, const std::vector<Move>& moves);	//clicked in the search window: play these from origin
 	void gameChosen(const QString& path);	//from the game list: load it into the analysis

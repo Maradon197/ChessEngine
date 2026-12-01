@@ -33,12 +33,13 @@ struct SearchTreeNode {
 
 //a copy of the recording at one moment, handed to the GUI thread
 struct SearchSnapshot {
-	std::uint64_t searchId = 0;	//counts searches, a new one means the tree started over
+	std::uint64_t searchId = 0;	//counts trees: a new search, or the next iteration of a timed one, starts over
 	std::uint64_t generation = 0;	//counts snapshots
 	NodeId origin = ROOT_NODE;	//the move tree node of the searched position
 	unsigned tag = 0;	//whatever the caller passed to begin(), e.g. which request this search answers
 	BoardState root;	//the searched position with its history, the window replays moves on copies for the move names
-	int depth = 0;	//plies, as requested: the horizon
+	int depth = 0;	//plies, the horizon: as requested, or the iteration of a timed search
+	int timeLimitMs = 0;	//a timed search: its budget (it deepens until then), 0 = fixed depth
 	int quiescenceDepth = 0;	//plies of captures the engine may play out behind the horizon, 0 = off
 	std::vector<Move> rootMoves;	//the root moves this search looks at, empty: all legal ones
 	std::vector<SearchTreeNode> nodes;	//parents before their children, children in search order
@@ -49,6 +50,7 @@ struct SearchSnapshot {
 	double seconds = 0;
 	bool finished = false;
 	bool truncated = false;	//the node budget ran out, deeper parts of later moves are only counted
+	bool cutShort = false;	//when finished: stopped (time up, Move now) in the middle of this tree, its unfinished part is gone
 	Move bestMove = 0;	//when finished
 	EvalValue bestScore = 0;	//when finished, view of the side to move at the root
 	Move bestMoveSoFar = 0;	//while searching: the root move that raised alpha last
@@ -63,6 +65,10 @@ struct SearchSnapshot {
 //had run out: like an engine's PV table, each frame carries the best line found below it and hands it up when it raises
 //the parent's alpha. So the window can always show each move's best line, and the root's best line is complete.
 //
+//timed searches: every iteration of the iterative deepening is a tree of its own (beginIteration starts it, with a
+//new searchId). The last complete one is kept aside; when time runs out, the cut-off nodes are dropped, and if the
+//cut-off iteration didn't give the result, finish() brings the complete one back.
+//
 //threads: begin(), enterNode(), leaveNode() and finish() run on the engine thread, and only there is the recording
 //touched, so the hot path needs no lock. The window calls requestSnapshot() a few times a second; at its next node the
 //engine thread copies the recording into a snapshot and hands it over under the mutex, takeSnapshot() picks it up.
@@ -73,12 +79,14 @@ public:
 
 	//engine thread, around Searcher::searchPosition
 	void begin(const BoardState& root, int depth, NodeId origin = ROOT_NODE, unsigned tag = 0,
-		const std::vector<Move>& rootMoves = {}, int quiescenceDepth = 0);	//rootMoves: only these are searched, empty: all
+		const std::vector<Move>& rootMoves = {}, int quiescenceDepth = 0,	//rootMoves: only these are searched, empty: all
+		int timeLimitMs = 0);	//timed search: depth is where it starts, 0 = fixed depth
 	void finish(const SearchResult& result);
 
 	//SearchObserver, engine thread
 	void enterNode(Move move, const SearchInfo& child_info) override;
 	void leaveNode(EvalValue score) override;
+	void beginIteration(int depth) override;	//timed search: the next iteration, a new tree from the root
 
 	//GUI thread
 	void requestSnapshot();
@@ -105,7 +113,10 @@ private:
 		std::array<LineEntry, MAX_LINE> line;	//best continuation below it so far
 	};
 
-	void recordLine(Frame& frame);	//the frame's best continuation becomes recorded nodes below it
+	void recordLine(Frame& frame);
+	void finishRoot(EvalValue score);	//the root node gets its results and best line, the search below it is done
+	void dropUnfinishedNodes();	//after a stop: what was cut off, with everything below it
+	void startTree();	//only the root node, recording at its frame	//the frame's best continuation becomes recorded nodes below it
 	void publish(bool finished);
 
 	//engine thread only
@@ -114,8 +125,13 @@ private:
 	int top = -1;
 	BoardState root;
 	int depth = 0;
+	int timeLimitMs = 0;
 	int quiescenceDepth = 0;
 	int deepestPly = 0;
+	std::vector<SearchTreeNode> completedNodes;	//timed search: the last complete iteration, while the next one runs
+	int completedDepth = 0;
+	bool completedTruncated = false;
+	bool cutShort = false;
 	std::uint64_t totalNodes = 0;
 	bool truncated = false;
 	Move bestMove = 0;

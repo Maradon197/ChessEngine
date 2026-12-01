@@ -35,6 +35,8 @@ private:
 	int searchedMoves = 0;
 	int rootMoves = 0;
 	double seconds = 0;
+	int depth = 0;	//timed search: the iteration (while thinking) or the depth reached
+	int timeLimitMs = 0;	//0: fixed depth
 	double rate = 0;	//nodes per second, since the last update while searching, the average when done
 	int trend = 0;	//+1 faster, -1 slower, 0 about the same
 
