@@ -18,8 +18,7 @@ namespace {
 	constexpr Move PROMOTION_FLAG = Move{ 1 } << 14;
 	constexpr Move CAPTURE_FLAG = Move{ 1 } << 18;
 
-	//move ordering bands, "like a human": checks, then captures, then the rest
-	//(a capture that also checks lands in the check band, MVV-LVA still sorts inside each band)
+	//move ordering bands: checks, then captures, then quiet moves
 	constexpr int CHECK_BONUS = 1000;
 	constexpr int CAPTURE_BONUS = 100;
 
@@ -70,10 +69,57 @@ namespace {
 		}
 		return true;
 	}
+
+	bool bringToFront(MoveList& list, Move m) {
+		for (std::size_t i = 0; i < list.count; ++i) {
+			if (list.moves[i] != m)
+				continue;
+			for (std::size_t j = i; j > 0; --j)
+				list.moves[j] = list.moves[j - 1];
+			list.moves[0] = m;
+			return true;
+		}
+		return false;
+	}
+
+	void sortByScore(MoveList& list, EvalValue scores[]) {
+		for (std::size_t i = 1; i < list.count; ++i) {
+			const Move move = list.moves[i];
+			const EvalValue score = scores[i];
+			std::size_t j = i;
+			for (; j > 0 && scores[j - 1] < score; --j) {
+				list.moves[j] = list.moves[j - 1];
+				scores[j] = scores[j - 1];
+			}
+			list.moves[j] = move;
+			scores[j] = score;
+		}
+	}
 }//!namespace
 
 void Searcher::setStopSearchFlag() {
 	stopSearchFlag = true;
+}
+
+bool Searcher::shouldStop() {
+	if (stopSearchFlag.load(std::memory_order_relaxed))
+		return true;
+	if ((++nodeCount & 2047) != 0)		//clock is only checked every other 2048 nodes
+		return false;
+	if ((limits.maxNodes != SearchLimits::NO_SEARCH_NODE_LIMIT && nodeCount >= limits.maxNodes)
+		|| (hasDeadline && std::chrono::steady_clock::now() >= deadline)) {
+		stopSearchFlag = true;
+		return true;
+	}
+	return false;
+}
+
+//move raised alpha at ply: my best line == [move + my child's best line]
+void Searcher::storePv(int ply, Move move) {
+	pvTable[ply][ply] = move;
+	for (int k = ply + 1; k < pvLength[ply + 1]; ++k)
+		pvTable[ply][k] = pvTable[ply + 1][k];
+	pvLength[ply] = pvLength[ply + 1];
 }
 
 int Searcher::moveOrderScore(Move m, const Position& pos) {
@@ -109,43 +155,16 @@ void Searcher::orderMoves(MoveList& list, const Position& pos) {
 	}
 }
 
-void Searcher::orderQuietRootMoves(MoveList& list, const Position& pos) {
-
-	std::size_t first_quiet = 0;
-	while (first_quiet < list.count && moveOrderScore(list.moves[first_quiet], pos) > 0)
-		++first_quiet;
-
-	auto saved_observer = observer;
-	observer = nullptr;
-
-	EvalValue scores[MAX_MOVES];
-	for (std::size_t i = first_quiet; i < list.count; ++i) {
-		board.makeMove(list.moves[i]);
-
-		//fixed to 2 move depth for now: 1 and 3 performed worse
-		SearchInfo info = { 1, 1, SearchLimits::MINUS_INFINITY, SearchLimits::PLUS_INFINITY };
-		scores[i] = -recursiveSearch(info);
-		board.unmakeMove();
-	}
-	observer = saved_observer;
-
-
-	for (std::size_t i = first_quiet + 1; i < list.count; ++i) {
-		const Move move = list.moves[i];
-		const EvalValue score = scores[i];
-		std::size_t j = i;
-		for (; j > first_quiet && scores[j - 1] < score; --j) {
-			list.moves[j] = list.moves[j - 1];
-			scores[j] = scores[j - 1];
-		}
-		list.moves[j] = move;
-		scores[j] = score;
-	}
-}
 
 //"I" refers to the view of the currently examined player
 // -> not necessarily the player to move (at root level)!
 EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
+
+	const int ply = current_info.currentDepth;
+	pvLength[ply] = ply;
+
+	if (shouldStop())
+		return 0.0f;
 
 	//am I a leaf vertex?
 	if (current_info.remainingDepth == 0)
@@ -160,6 +179,9 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 	//pseudo-legal moves, legality is only checked when a move is actually tried
 	MoveList moves = getPseudoLegalMovesInPosition(board.getPosition());
 	orderMoves(moves, board.getPosition());
+	//insert previous PV first
+	if (followingPv)
+		followingPv = ply < previousPvLength && bringToFront(moves, previousPv[ply]);
 	bool found_legal_move = false;
 
 	for (std::size_t i = 0; i < moves.count; ++i) {
@@ -181,6 +203,7 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 		if (observer) observer->leaveNode(search_result);
 
 		board.unmakeMove();
+		followingPv = false;
 
 		//is the move so good my opponent won't allow it?
 		// -> stop right here
@@ -190,8 +213,10 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 
 		//is this my best move so far?
 		// -> raise alpha, keep searching
-		if (search_result > current_info.minGuaranteedScore)
+		if (search_result > current_info.minGuaranteedScore) {
 			current_info.minGuaranteedScore = search_result;
+			storePv(ply, move);		//PV is the last time we raised our alpha
+		}
 	}
 
 	//no legal move at all: did I get checkmated, or is it stalemate?
@@ -207,6 +232,8 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 
 EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 	EvalValue stand_pat = evaluator.overallScore(board.getPosition());
+	if (shouldStop())
+		return stand_pat;
 
 	//remainingDepth counts on below 0 in here: -remainingDepth = plies of captures since the horizon
 	if (-node.remainingDepth >= maxQuiescenceDepth)
@@ -244,45 +271,89 @@ EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 	return node.minGuaranteedScore;
 }
 
+//@return: false if stopped early
+bool Searcher::searchRootIteration(MoveList& root_moves, EvalValue root_scores[], int depth, SearchResult& out) {
+	EvalValue best_score = SearchLimits::MINUS_INFINITY;
+	Move best_move = 0;
+	pvLength[0] = 0;
+	followingPv = previousPvLength > 0;		//root_moves[0] == previousPv[0], see searchPosition
+
+	for (std::size_t i = 0; i < root_moves.count; ++i) {
+		const Move move = root_moves.moves[i];
+		board.makeMove(move);
+
+		SearchInfo first_child = { depth - 1, 1, -SearchLimits::PLUS_INFINITY, -best_score };
+
+		if (observer) observer->enterNode(move, first_child);
+		EvalValue search_result = -recursiveSearch(first_child);
+		if (observer) observer->leaveNode(search_result);
+
+		board.unmakeMove();
+		followingPv = false;
+
+		if (stopSearchFlag)
+			break;		//this move's score is garbage
+
+		root_scores[i] = search_result;
+		if (search_result > best_score) {
+			best_score = search_result;
+			best_move = move;
+			storePv(0, move);
+		}
+	}
+
+	if (best_move != 0) {
+		out.bestMove = best_move;
+		out.evaluation = best_score;
+		out.calculatedDepth = depth;
+		out.previousPrincipalVariation.assign(pvTable[0], pvTable[0] + pvLength[0]);
+	}
+	return !stopSearchFlag;
+}
+
 
 SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen,
 	Evaluator& eval, int depth, int64_t max_time_ms) {
-	int search_depth = std::min({ depth, SearchLimits::MAX_DEPTH });
+	
+	const int target_depth = std::clamp(depth, 1, SearchLimits::ITERATIVE_DEEPENING);
+
 	stopSearchFlag = false;
+	nodeCount = 0;
+	previousPvLength = 0;
+	followingPv = false;
+	hasDeadline = max_time_ms != SearchLimits::NO_SEARCH_TIME_LIMIT;
+	if (hasDeadline) deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(max_time_ms);
+
 	this->board = board;
 	this->generator = gen;
 	this->evaluator = eval;
 
 	const Position& pos = this->board.getPosition();
-	MoveList legal_moves = generator.generateLegalMovesInPosition(pos, this->board);
+	MoveList root_moves = generator.generateLegalMovesInPosition(pos, this->board);
+	orderMoves(root_moves, pos);
 
-	orderMoves(legal_moves, pos);
-	orderQuietRootMoves(legal_moves, pos);
+	EvalValue root_scores[MAX_MOVES];
+	SearchResult result;
+	if (root_moves.count > 0)
+		result.bestMove = root_moves.moves[0];	//fallback if even depth 1 gets stopped
 
-	EvalValue best_score = SearchLimits::MINUS_INFINITY;	//root alpha
-	Move best_move = 0;										//0 = "no move found"
+	SearchObserver* const saved_observer = observer;
+	for (int d = 1; d <= target_depth; ++d) {
+		observer = (d == target_depth) ? saved_observer : nullptr;	//see step 8
 
-	for (std::size_t i = 0; i < legal_moves.count; ++i) {
-		this->board.makeMove(legal_moves.moves[i]);
+		if (!searchRootIteration(root_moves, root_scores, d, result))
+			break;
 
-		SearchInfo first_child = {
-			search_depth - 1,
-			1,
-			-SearchLimits::PLUS_INFINITY,	//child's alpha = -root beta
-			-best_score						//child's beta  = -root alpha
-		};
-		if (observer) observer->enterNode(legal_moves.moves[i], first_child);
-		EvalValue search_result = -recursiveSearch(first_child);
-		if (observer) observer->leaveNode(search_result);
+		//hand this iteration's knowledge to the next one
+		sortByScore(root_moves, root_scores);
+		bringToFront(root_moves, result.bestMove);
+		previousPvLength = static_cast<int>(result.previousPrincipalVariation.size());
+		std::copy(result.previousPrincipalVariation.begin(), result.previousPrincipalVariation.end(), previousPv);
 
-		this->board.unmakeMove();
-
-		//new best root move? -> remember the score AND the move
-		if (search_result > best_score) {
-			best_score = search_result;
-			best_move = legal_moves.moves[i];
-		}
+		//a forced mate doesn't get better with more depth
+		if (std::abs(result.evaluation) >= -SearchLimits::MATE - SearchLimits::MAX_DEPTH)
+			break;
 	}
-
-	return { best_move, best_score, search_depth };
+	observer = saved_observer;
+	return result;
 }

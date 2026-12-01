@@ -25,6 +25,10 @@
 #include <optional>
 #include <algorithm>
 
+#include <atomic>
+#include <vector>
+#include <chrono>
+
 class SearchObserver;
 
 struct SearchLimits {
@@ -60,19 +64,34 @@ struct SearchInfo {
 
 //to be returned
 struct SearchResult {
-	Move bestMove;
-	EvalValue evaluation;
-	int calculatedDepth;
-	//to be added to this: probably lots
+	Move bestMove = 0;
+	EvalValue evaluation = SearchLimits::MINUS_INFINITY;
+	int calculatedDepth = 0;
+	std::vector<Move> previousPrincipalVariation;
 };
 
 class Searcher {
 private:
 	int moveOrderScore(Move m, const Position& pos);
 	void orderMoves(MoveList& list, const Position& pos);
-	void orderQuietRootMoves(MoveList& list, const Position& pos);
-	bool stopSearchFlag;
-	SearchObserver* observer = nullptr;									//optional, see SearchObserver.hpp
+
+	bool shouldStop();
+	void storePv(int ply, Move m);
+	bool searchRootIteration(MoveList& root_moves, EvalValue root_scores[], int depth, SearchResult& out);
+
+	std::atomic<bool> stopSearchFlag{ false };
+	static constexpr int MAX_PLIES = SearchLimits::MAX_DEPTH + 1;
+	Move pvTable[MAX_PLIES][MAX_PLIES] = {};		//TODO: proper hashing so this monster can go
+	int pvLength[MAX_PLIES] = {};
+	Move previousPv[MAX_PLIES] = {};
+	int previousPvLength = 0;
+	bool followingPv = false;
+
+	std::chrono::steady_clock::time_point deadline;
+	bool hasDeadline = false;
+	uint64_t nodeCount = 0;
+
+	SearchObserver* observer = nullptr;
 	int maxQuiescenceDepth = SearchLimits::DEFAULT_QUIESCENCE_DEPTH;
 	SearchLimits limits;
 	BoardState board;
