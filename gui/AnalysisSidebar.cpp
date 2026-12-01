@@ -13,6 +13,7 @@
 
 #include "EvalCriteriaWidget.hpp"
 #include "EvalSquareWidget.hpp"
+#include "MoveExplanationWidget.hpp"
 #include "SearchSettingsWidget.hpp"
 #include "SearchStatusLine.hpp"
 #include "KeyBindings.hpp"
@@ -65,9 +66,10 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	depthLayout->addSpacing(2);
 	depthLayout->addWidget(searchStatus);
 
-	//board control first with the overall score under it, then why
+	//board control first with the overall score under it, then why, then why the arrow's move
 	layout->addWidget(new EvalSquareWidget(doorman, column));
 	layout->addWidget(new EvalCriteriaWidget(doorman, column));
+	layout->addWidget(new MoveExplanationWidget(doorman, column));
 	layout->addWidget(depthSettings);
 	layout->addStretch(1);
 

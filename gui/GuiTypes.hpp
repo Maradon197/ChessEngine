@@ -3,6 +3,7 @@
 
 #include <array>
 #include <string>
+#include <vector>
 #include <cstddef>
 #include <cstdint>
 
@@ -101,6 +102,31 @@ struct Principle {
 	PrincipleFocusFlags focus;
 	bool enabled = true;   //chosen by the user
 	bool useful = false;   //decided by the engine
+};
+
+//one principle that speaks for or against a move, see MoveExplanationWidget
+struct PrincipleReason {
+	PrincipleId id = PrincipleId::COUNT;
+	std::string title;
+	std::string description;
+	float strength = 0;	//how unusual the move is for this principle compared to the other legal moves: 1 noticeable, 3+ very clear
+
+	bool operator==(const PrincipleReason& other) const = default;
+};
+
+//why the engine likes (or doesn't like) one move, told with the principles the user has enabled
+struct MoveExplanation {
+	enum class Source {ENGINE, USER_ARROW, USER_ARROW_ENGINE_PICK};	//the engine's arrow, an arrow the user drew, a drawn one the engine prefers
+
+	Move move = 0;
+	std::string label;	//SAN
+	Source source = Source::ENGINE;
+	bool winsMaterial = false;	//not a principle: the weighted material evaluation's job, shown as its own category
+	std::vector<PrincipleReason> reasons;	//up to 3, strongest first
+	std::vector<PrincipleReason> objections;	//up to 2, strongest first
+	bool allPrinciplesEnabled = true;	//picks the hint when nothing explains the move
+
+	bool operator==(const MoveExplanation& other) const = default;
 };
 
 #endif

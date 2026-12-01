@@ -11,6 +11,7 @@
 #include "BoardWidget.hpp"
 #include "EvalCriteriaWidget.hpp"
 #include "EvalSquareWidget.hpp"
+#include "MoveExplanationWidget.hpp"
 #include "MoveTreeOverlay.hpp"
 #include "PlayView.hpp"
 #include "PrincipleDrawer.hpp"
@@ -184,6 +185,14 @@ void Doorman::clearCriteria() {
 
 void Doorman::setSquareValues(const SquareValues& values, float balance) {
 	runInGuiThread([this, values, balance] { if (evalSquare) evalSquare->setValues(values, balance); });
+}
+
+void Doorman::setMoveExplanations(const std::vector<MoveExplanation>& explanations) {
+	runInGuiThread([this, explanations] { if (moveExplanation) moveExplanation->setExplanations(explanations); });
+}
+
+void Doorman::clearMoveExplanations() {
+	runInGuiThread([this] { if (moveExplanation) moveExplanation->setExplanations({}); });
 }
 
 void Doorman::setTreeOrigin(Clock fullmoveNumber, Color sideToMove) {
@@ -402,6 +411,11 @@ void Doorman::attach(EvalCriteriaWidget& evalCriteriaWidget) {
 	applyColors();
 }
 
+void Doorman::attach(MoveExplanationWidget& moveExplanationWidget) {
+	moveExplanation = &moveExplanationWidget;
+	applyColors();
+}
+
 void Doorman::attach(PrincipleDrawer& principleDrawerWidget) {
 	principleDrawer = &principleDrawerWidget;
 	applyColors();
@@ -461,6 +475,7 @@ void Doorman::applyColors() {
 			case ColorRole::EVAL_PANEL:
 				if (evalSquare) evalSquare->setPanelColor(color);
 				if (evalCriteria) evalCriteria->setPanelColor(color);
+				if (moveExplanation) moveExplanation->setPanelColor(color);
 				break;
 			case ColorRole::MOVES_PANEL:
 				if (moveTree) moveTree->setPanelColor(color);

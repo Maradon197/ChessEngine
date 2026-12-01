@@ -20,6 +20,7 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 | Board       | `setPosition`, `playMove(move, label)`, `setLegalMoves`, `clearLegalMoves`, `setLastMove`, `clearLastMove`, `setBoardOrientation`, `setBoardInteractive` |
 | Annotations | `setUserHighlights/Arrows`, `clearUserAnnotations`, `setEngineHighlights/Arrows`, `clearEngineAnnotations`                                               |
 | Evaluation  | `setOverallCentipawns`, `setOverallMate`, `clearOverallEval`, `setCriterion(EvalCriterion, -3..3)`, `clearCriteria`                                      |
+| Explanation | `setMoveExplanations(list)`, `clearMoveExplanations` – "why this move" card: up to 3 principles for and 2 against each explained move, or a hint |
 | Move tree   | `setTreeOrigin`, `addTreeNode(parent, move, position, label)` → id, `removeTreeNode`, `clearTree`, `setCurrentTreeNode`                                  |
 | Principles  | `setPrinciples(list)`, `setPrincipleEnabled(title, enabled)`, `setPrincipleUseful(title, useful)`, `setPrincipleProblems(texts)`                       |
 | Appearance  | `setThemeMode`, `setColor(ColorRole, 0xAARRGGBB)`, `resetColors`                                                                                         |

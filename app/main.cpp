@@ -25,6 +25,7 @@
 #include "LegalMoveGenerator.hpp"
 #include "MoveBits.hpp"
 #include "MainWindow.hpp"
+#include "MoveExplainer.hpp"
 #include "MoveNotation.hpp"
 #include "RheaVersion.hpp"
 #include "TutorialOverlay.hpp"
@@ -262,6 +263,7 @@ int main(int argc, char* argv[]) {
 	std::vector<Move> playGameMoves;	//the play view's running game, brought back when the view is shown again
 	bool treeHoldsPlayGame = true;	//false once another game was loaded into the tree
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
+	std::function<void()> updateExplanations;	//below: why the arrows' moves are good, while the engine's arrow is shown
 
 	doorman.setPosition(board.getPosition());
 	showDemoValues(doorman, board, legalMoveGenerator);
@@ -290,6 +292,7 @@ int main(int argc, char* argv[]) {
 		updateGameStatus();
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
+		updateExplanations();
 		QTimer::singleShot(300, &doorman, [&, version = positionVersion] {
 			if (version == positionVersion && scoreVersion != version && window.getViewMode() == ViewMode::ANALYSIS) {
 				doorman.clearOverallEval();
@@ -370,9 +373,13 @@ int main(int argc, char* argv[]) {
 	std::vector<Move> searchedCandidates;	//analysis: the moves of the last search, empty for all
 
 	const auto showEngineArrow = [&](Move move) {
+		const bool changed = engineArrowMove != move;
 		engineArrowMove = move;
 		if (move != 0 && window.isEngineArrowShown()) {
 			doorman.setEngineArrows({Arrow(move)});
+		}
+		if (changed) {
+			updateExplanations();
 		}
 	};
 
@@ -399,6 +406,58 @@ int main(int argc, char* argv[]) {
 			}
 		}
 		return candidates;
+	};
+
+	//analysis with the engine's arrow shown: the arrows the user drew (each once, up to three), otherwise the engine's move
+	//many changes can come at once (the target Elo slider switches a dozen principles), so it runs once they are through
+	MoveExplainer moveExplainer;
+	bool explanationsPending = false;
+	updateExplanations = [&] {
+		if (explanationsPending) {
+			return;
+		}
+		explanationsPending = true;
+		QTimer::singleShot(0, &doorman, [&] {
+			explanationsPending = false;
+			if (window.getViewMode() != ViewMode::ANALYSIS || !window.isEngineArrowShown()) {
+				doorman.clearMoveExplanations();
+				return;
+			}
+			constexpr std::size_t MAX_DRAWN_EXPLAINED = 3;
+			MoveExplainer::Enabled enabled{};
+			for (const Principle& principle : doorman.getPrinciples()) {
+				const auto index = static_cast<std::size_t>(principle.id);
+				if (index < enabled.size()) {
+					enabled[index] = principle.enabled;
+				}
+			}
+
+			std::vector<MoveExplanation> explanations;
+			std::vector<Move> drawn;
+			for (Move move : getCandidates()) {
+				if (std::none_of(drawn.begin(), drawn.end(), [move](Move other) { return moveBits::getFromTo(other) == moveBits::getFromTo(move); })) {
+					drawn.push_back(move);
+				}
+			}
+			if (drawn.size() > MAX_DRAWN_EXPLAINED) {
+				drawn.resize(MAX_DRAWN_EXPLAINED);
+			}
+			for (Move move : drawn) {
+				MoveExplanation explanation = moveExplainer.explain(board, move, enabled);
+				if (explanation.move == 0) continue;
+				const bool picked = engineArrowMove != 0 && moveBits::getFromTo(engineArrowMove) == moveBits::getFromTo(move);
+				explanation.source = picked ? MoveExplanation::Source::USER_ARROW_ENGINE_PICK : MoveExplanation::Source::USER_ARROW;
+				explanations.push_back(std::move(explanation));
+			}
+			if (drawn.empty() && engineArrowMove != 0) {
+				MoveExplanation explanation = moveExplainer.explain(board, engineArrowMove, enabled);
+				if (explanation.move != 0) {
+					explanation.source = MoveExplanation::Source::ENGINE;
+					explanations.push_back(std::move(explanation));
+				}
+			}
+			doorman.setMoveExplanations(explanations);
+		});
 	};
 
 	const auto startSearch = [&](SearchPurpose purpose) {
@@ -500,6 +559,7 @@ int main(int argc, char* argv[]) {
 
 	//analysis: arrows drawn or deleted change which moves are searched
 	QObject::connect(&doorman, &Doorman::userAnnotationsChanged, &doorman, [&](const std::vector<Highlight>&, const std::vector<Arrow>&) {
+		updateExplanations();
 		if (window.getViewMode() != ViewMode::ANALYSIS || getCandidates() == searchedCandidates) {
 			return;
 		}
@@ -513,6 +573,12 @@ int main(int argc, char* argv[]) {
 		} else {
 			doorman.clearEngineAnnotations();
 		}
+		updateExplanations();
+	});
+
+	//only enabled principles explain moves
+	QObject::connect(&doorman, &Doorman::principleEnabledChanged, &doorman, [&](const std::string&, bool) {
+		updateExplanations();
 	});
 
 	QObject::connect(&window, &MainWindow::analysisDepthChanged, &doorman, [&](int) {
@@ -529,6 +595,7 @@ int main(int argc, char* argv[]) {
 	QObject::connect(&window, &MainWindow::viewModeChanged, &doorman, [&](ViewMode mode) {
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
+		updateExplanations();
 		if (mode == ViewMode::ANALYSIS) {
 			doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);	//a play search may still run
 		} else if (window.getPlayGameState() == PlayView::GameState::RUNNING

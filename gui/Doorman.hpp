@@ -20,6 +20,7 @@ class BoardWidget;
 class MoveTreeOverlay;
 class EvalSquareWidget;
 class EvalCriteriaWidget;
+class MoveExplanationWidget;
 class PlayView;
 class PrincipleDrawer;
 
@@ -56,6 +57,8 @@ public:
 	void setCriterion(EvalCriterion criterion, int value);
 	void clearCriteria();
 	void setSquareValues(const SquareValues& values, float balance = 0);	//board control map, positive: good for white; balance tilts the whole map
+	void setMoveExplanations(const std::vector<MoveExplanation>& explanations);	//why the arrows' moves are good, in the analysis sidebar
+	void clearMoveExplanations();
 
 	//move tree
 	void setTreeOrigin(Clock fullmoveNumber, Color sideToMove);
@@ -92,6 +95,7 @@ public:
 	void attach(MoveTreeOverlay& moveTreeOverlay);
 	void attach(EvalSquareWidget& evalSquareWidget);
 	void attach(EvalCriteriaWidget& evalCriteriaWidget);
+	void attach(MoveExplanationWidget& moveExplanationWidget);
 	void attach(PrincipleDrawer& principleDrawerWidget);
 	void attach(PlayView& playView);
 
@@ -118,6 +122,7 @@ private:
 	QPointer<MoveTreeOverlay> moveTree;
 	QPointer<EvalSquareWidget> evalSquare;
 	QPointer<EvalCriteriaWidget> evalCriteria;
+	QPointer<MoveExplanationWidget> moveExplanation;
 	QPointer<PrincipleDrawer> principleDrawer;
 
 	std::atomic<NodeId> nextNodeId{ROOT_NODE + 1};
