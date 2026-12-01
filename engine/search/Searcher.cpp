@@ -72,6 +72,9 @@ namespace {
 	}
 }//!namespace
 
+void Searcher::setStopSearchFlag() {
+	stopSearchFlag = true;
+}
 
 int Searcher::moveOrderScore(Move m, const Position& pos) {
 	int score = 0;

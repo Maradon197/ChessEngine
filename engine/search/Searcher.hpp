@@ -72,8 +72,8 @@ private:
 	void orderMoves(MoveList& list, const Position& pos);
 	void orderQuietRootMoves(MoveList& list, const Position& pos);
 	bool stopSearchFlag;
-	SearchObserver* observer = nullptr;	//optional, see SearchObserver.hpp
-	int maxQuiescenceDepth = SearchLimits::DEFAULT_QUIESCENCE_DEPTH;	//plies of captures after the horizon, 0 = off
+	SearchObserver* observer = nullptr;									//optional, see SearchObserver.hpp
+	int maxQuiescenceDepth = SearchLimits::DEFAULT_QUIESCENCE_DEPTH;
 	SearchLimits limits;
 	BoardState board;
 	LegalMoveGenerator generator;
@@ -83,7 +83,7 @@ private:
 
 public:
 	void setStopSearchFlag();
-	void setObserver(SearchObserver* new_observer) { observer = new_observer; }	//nullptr: nobody watches; only set while not searching
+	void setObserver(SearchObserver* new_observer) { observer = new_observer; }
 	void setMaxQuiescenceDepth(int depth) { maxQuiescenceDepth = std::clamp(depth, 0, SearchLimits::MAX_QUIESCENCE_DEPTH); }	//only set while not searching
 	SearchResult searchPosition(BoardState& board, LegalMoveGenerator& gen, 
 		Evaluator& eval, int depth, int64_t max_time_ms);
