@@ -19,8 +19,12 @@ namespace {
 	constexpr Move PROMOTION_FLAG = Move{ 1 } << 14;
 	constexpr Move CAPTURE_FLAG = Move{ 1 } << 18;
 
-	//move ordering bands: captures (MVV-LVA inside the band), then quiet moves
-	constexpr int CAPTURE_BONUS = 100;
+	//move ordering bands: captures (MVV-LVA inside the band), killer moves, then quiet moves by history score
+	constexpr int CAPTURE_BONUS = 1'000'000;
+	constexpr int FIRST_KILLER_BONUS = 900'000;
+	constexpr int SECOND_KILLER_BONUS = 800'000;
+	constexpr int MAX_HISTORY_SCORE = 700'000;	//history can't climb into the killer band
+	constexpr int NO_KILLER_PLY = -1;
 
 	bool isCapture(Move m) {
 		return (m & CAPTURE_FLAG) != 0;
@@ -117,22 +121,42 @@ void Searcher::storePv(int ply, Move move) {
 	pvLength[ply] = pvLength[ply + 1];
 }
 
-int Searcher::moveOrderScore(Move m, const Position& pos) {
-	int score = 0;
+int Searcher::moveOrderScore(Move m, const Position& pos, int ply) {
 	if (isCapture(m)) {
 		PieceType victim = pieceTypeAt(pos, !pos.side_to_move, (m >> 6) & 0x3f);
 		if (victim == NONE)
 			victim = PAWN;	//en passant: the destination square is empty
 		const PieceType attacker = pieceTypeAt(pos, pos.side_to_move, m & 0x3f);
-		score += CAPTURE_BONUS + (victim + 1) * 8 - attacker;	//MVV-LVA
+		return CAPTURE_BONUS + (victim + 1) * 8 - attacker;	//MVV-LVA
 	}
-	return score;
+
+	//quiet move
+	if (ply != NO_KILLER_PLY) {
+		if (m == killerMoves[ply][0]) return FIRST_KILLER_BONUS;
+		if (m == killerMoves[ply][1]) return SECOND_KILLER_BONUS;
+	}
+	return std::min(historyScores[pos.side_to_move][m & 0x3f][(m >> 6) & 0x3f], MAX_HISTORY_SCORE);
 }
 
-void Searcher::orderMoves(MoveList& list, const Position& pos) {
+//a quiet move just refuted this node: remember it for the siblings (killer) and for everywhere else (history)
+void Searcher::rememberQuietCutoff(Move m, int ply, int remaining_depth, Color side) {
+	if (killerMoves[ply][0] != m) {
+		killerMoves[ply][1] = killerMoves[ply][0];
+		killerMoves[ply][0] = m;
+	}
+	int& history = historyScores[side][m & 0x3f][(m >> 6) & 0x3f];
+	history += remaining_depth * remaining_depth;	//deep cutoffs count more
+	if (history > MAX_HISTORY_SCORE)	//long searches: halve everything, keeps the order and never overflows
+		for (auto& per_side : historyScores)
+			for (auto& per_from : per_side)
+				for (int& h : per_from)
+					h /= 2;
+}
+
+void Searcher::orderMoves(MoveList& list, const Position& pos, int ply) {
 	int scores[MAX_MOVES];
 	for (std::size_t i = 0; i < list.count; ++i)
-		scores[i] = moveOrderScore(list.moves[i], pos);
+		scores[i] = moveOrderScore(list.moves[i], pos, ply);
 
 	for (std::size_t i = 1; i < list.count; ++i) {
 		const Move move = list.moves[i];
@@ -185,7 +209,7 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 
 	//pseudo-legal moves, legality is only checked when a move is actually tried
 	MoveList moves = getPseudoLegalMovesInPosition(board.getPosition());
-	orderMoves(moves, board.getPosition());
+	orderMoves(moves, board.getPosition(), ply);
 
 	//insert hashed best moves first
 	if (tt_move != 0)
@@ -222,6 +246,8 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 		// -> stop right here
 		// (beta cutoff)
 		if (search_result >= current_info.mostAllowedScore) {
+			if (!stopped && !isCapture(move))
+				rememberQuietCutoff(move, ply, current_info.remainingDepth, board.getPosition().side_to_move);
 			if (!stopped)
 				tt.store(key, move, scoreToTT(current_info.mostAllowedScore, ply), 
 					current_info.remainingDepth, Bound::LOWER);
@@ -271,7 +297,7 @@ EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 		node.minGuaranteedScore = stand_pat;
 
 	MoveList moves = getPseudoLegalCapturesInPosition(board.getPosition());
-	orderMoves(moves, board.getPosition());
+	orderMoves(moves, board.getPosition(), NO_KILLER_PLY);
 
 	for (std::size_t i = 0; i < moves.count; ++i) {
 
@@ -345,6 +371,8 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 	stopped = false;	//the outside flag is NOT cleared here: a stop that comes before the search starts still counts
 	nodeCount = 0;
 	tt.clear();
+	std::fill(&killerMoves[0][0], &killerMoves[0][0] + MAX_PLIES * 2, Move{ 0 });	//fresh per search, so it stays deterministic
+	std::fill(&historyScores[0][0][0], &historyScores[0][0][0] + 2 * 64 * 64, 0);
 
 	previousPvLength = 0;
 	followingPv = false;
@@ -357,7 +385,7 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 
 	const Position& pos = this->board.getPosition();
 	MoveList root_moves = generator.generateLegalMovesInPosition(pos, this->board);
-	orderMoves(root_moves, pos);
+	orderMoves(root_moves, pos, NO_KILLER_PLY);
 
 	EvalValue root_scores[MAX_MOVES];
 	SearchResult result;

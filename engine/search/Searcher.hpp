@@ -70,8 +70,10 @@ struct SearchResult {
 
 class Searcher {
 private:
-	int moveOrderScore(Move m, const Position& pos);
-	void orderMoves(MoveList& list, const Position& pos);
+	//ply: for the killer moves, NO_KILLER_PLY where there are none (quiescence)
+	int moveOrderScore(Move m, const Position& pos, int ply);
+	void orderMoves(MoveList& list, const Position& pos, int ply);
+	void rememberQuietCutoff(Move m, int ply, int remaining_depth, Color side);
 
 	bool shouldStop();
 	void storePv(int ply, Move m);
@@ -83,8 +85,14 @@ private:
 	Move pvTable[MAX_PLIES][MAX_PLIES] = {};		//TODO: proper hashing so this monster can go
 	int pvLength[MAX_PLIES] = {};
 	Move previousPv[MAX_PLIES] = {};
+
 	int previousPvLength = 0;
 	bool followingPv = false;
+
+	//quiet moves that caused a beta cutoff, two per ply: sibling positions tend to get refuted by the same move
+	Move killerMoves[MAX_PLIES][2] = {};
+	//[side][from][to]: how much a quiet move caused cutoffs in this search, weighted by remaining depth squared
+	int historyScores[2][64][64] = {};
 
 	TranspositionTable tt;
 
