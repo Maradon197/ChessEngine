@@ -258,17 +258,17 @@ std::optional<SearchResult> searchCandidatesToDepth(Searcher& searcher, SearchOb
 	return best;
 }
 
-//limit: a fixed depth searches the candidates once; a timed search deepens ply by ply like the searcher does
-//and keeps the deepest iteration that got through all candidates in time
+//deepens ply by ply like the searcher does, up to the fixed depth or until the time is up, and keeps the deepest
+//iteration that got through all candidates (each iteration is reported, so the GUI can show which depth is running)
 SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, BoardState board, LegalMoveGenerator generator,
 	Evaluator evaluator, const EngineSearchLimit& limit, const std::vector<Move>& candidates) {
-	if (!limit.isTimed()) {
-		return searchCandidatesToDepth(searcher, observer, board, generator, evaluator, limit.depth, candidates, std::nullopt)
-			.value_or(SearchResult{candidates.front(), SearchLimits::MINUS_INFINITY, 0});	//only if stopped: dropped anyway
+	std::optional<std::chrono::steady_clock::time_point> deadline;
+	if (limit.isTimed()) {
+		deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit.timeMs);
 	}
-	const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit.timeMs);
+	const int lastDepth = limit.isTimed() ? SearchLimits::MAX_DEPTH : std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH);
 	SearchResult best{candidates.front(), SearchLimits::MINUS_INFINITY, 0};
-	for (int depth = 1; depth <= SearchLimits::MAX_DEPTH; ++depth) {
+	for (int depth = 1; depth <= lastDepth; ++depth) {
 		observer.beginIteration(depth);
 		const std::optional<SearchResult> iteration = searchCandidatesToDepth(searcher, observer, board, generator, evaluator,
 			depth, candidates, deadline);
@@ -282,6 +282,49 @@ SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, Boar
 	}
 	return best;
 }
+
+//a fixed depth through the iterative deepening: the searcher only reports every iteration (beginIteration) when it
+//runs open-ended, so a fixed-depth search runs open-ended and this stops it once the iteration after the wanted depth
+//begins. That iteration ends at its first node and nothing of it is passed on, so the recorder sees exactly
+//iterations 1 to the depth and the result is the depth's own. Everything else goes straight through
+class DepthLimitObserver : public SearchObserver {
+public:
+	DepthLimitObserver(SearchObserver& target, Searcher& searcher) : target(target), searcher(searcher) {}
+
+	//GUI thread, before the search thread starts; 0 = no limit (timed searches, the candidate searches)
+	void arm(int depthLimit) {
+		limit = depthLimit;
+		done = false;
+	}
+
+	void enterNode(Move move, const SearchInfo& childInfo) override {
+		if (!done) {
+			target.enterNode(move, childInfo);
+		}
+	}
+	void leaveNode(EvalValue score) override {
+		if (!done) {
+			target.leaveNode(score);
+		}
+	}
+	void beginIteration(int depth) override {
+		if (done) {
+			return;
+		}
+		if (limit > 0 && depth > limit) {
+			done = true;
+			searcher.setStopSearchFlag();	//cleared again before the next search starts
+			return;
+		}
+		target.beginIteration(depth);
+	}
+
+private:
+	SearchObserver& target;
+	Searcher& searcher;
+	int limit = 0;
+	bool done = false;
+};
 
 bool hasExplanationRow(const std::vector<MoveExplanation>& explanations, const ExplanationPick& pick) {
 	for (const MoveExplanation& explanation : explanations) {
@@ -423,7 +466,8 @@ int main(int argc, char* argv[]) {
 	enum class SearchPurpose { PLAY, ANALYSIS };
 	Searcher searcher;
 	SearchRecorder searchRecorder;	//writes down what the search does, for the search window (W) and the live arrow
-	searcher.setObserver(&searchRecorder);
+	DepthLimitObserver depthLimit(searchRecorder, searcher);	//fixed depths run through every iteration, see there
+	searcher.setObserver(&depthLimit);
 	window.setSearchRecorder(searchRecorder);
 	std::thread searchThread;
 	bool engineThinking = false;
@@ -565,17 +609,20 @@ int main(int argc, char* argv[]) {
 		const unsigned version = positionVersion;
 		runningVersion = version;
 		const EngineSearchLimit limit = purpose == SearchPurpose::PLAY ? window.getPlaySearchLimit() : window.getAnalysisSearchLimit();
-		//timed: the searcher deepens until the time is up (the recorder starts at depth 1 and follows the iterations)
-		const int depth = limit.isTimed() ? SearchLimits::ITERATIVE_DEEPENING : limit.depth;
+		//the searcher always deepens open-ended, so every iteration shows up (the recorder starts at depth 1 and follows
+		//them): timed until the time is up, a fixed depth until depthLimit stops it after that depth
+		const int depth = SearchLimits::ITERATIVE_DEEPENING;
+		const int targetDepth = limit.isTimed() ? 0 : std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH);
 		const std::int64_t timeMs = limit.isTimed() ? limit.timeMs : SearchLimits::NO_SEARCH_TIME_LIMIT;
 		const NodeId origin = doorman.getCurrentTreeNode();
 		searchedCandidates = purpose == SearchPurpose::ANALYSIS ? getCandidates() : std::vector<Move>{};
 		const int quiescenceDepth = purpose == SearchPurpose::PLAY ? window.getPlayQuiescenceDepth() : window.getAnalysisQuiescenceDepth();
 		searcher.setMaxQuiescenceDepth(quiescenceDepth);
 		searcher.clearStopSearchFlag();	//here on the GUI thread: a stop that comes right after this still counts
-		searchThread = std::thread([&, version, depth, timeMs, limit, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
+		depthLimit.arm(searchedCandidates.empty() ? targetDepth : 0);	//the candidate search deepens on its own
+		searchThread = std::thread([&, version, depth, targetDepth, timeMs, limit, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
 			boardCopy = board, generatorCopy = legalMoveGenerator, evaluatorCopy = evaluator]() mutable {
-			searchRecorder.begin(boardCopy, limit.isTimed() ? 1 : depth, origin, version, candidates, quiescenceDepth,
+			searchRecorder.begin(boardCopy, targetDepth, origin, version, candidates, quiescenceDepth,
 				limit.isTimed() ? limit.timeMs : 0);
 			const SearchResult result = candidates.empty()
 				? searcher.searchPosition(boardCopy, generatorCopy, evaluatorCopy, depth, timeMs)

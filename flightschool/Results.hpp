@@ -70,6 +70,22 @@ struct LineChart {
 	std::vector<LineSeries> series;
 };
 
+//vertical columns, one group per category (e.g. a depth), one column per series inside a group
+struct ColumnSeries {
+	std::string name;
+	std::vector<double> values;	//one per category, NaN = no column (not reached)
+	Tone tone = Tone::BLUE;
+};
+struct ColumnChart {
+	std::string title;
+	std::string subtitle;
+	std::string xLabel;
+	std::string yUnit;	//"ms", "nodes", ...
+	bool logY = true;
+	std::vector<std::string> categories;	//the labels under the groups, "1", "2", ...
+	std::vector<ColumnSeries> series;
+};
+
 struct Table {
 	std::string title;
 	std::vector<std::string> header;
@@ -95,7 +111,7 @@ struct Headline {
 	std::vector<Figure> figures;
 };
 
-using Block = std::variant<BarChart, StackChart, LineChart, Table, Note, Headline>;
+using Block = std::variant<BarChart, StackChart, LineChart, ColumnChart, Table, Note, Headline>;
 
 struct CheckResult {
 	std::string id;

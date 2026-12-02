@@ -9,10 +9,11 @@ SearchRecorder::SearchRecorder() {
 	frames.resize(SearchLimits::MAX_DEPTH + SearchLimits::MAX_QUIESCENCE_DEPTH + 2);	//quiescence goes on behind the horizon
 }
 
-void SearchRecorder::begin(const BoardState& rootBoard, int searchDepth, NodeId searchOrigin, unsigned searchTag,
+void SearchRecorder::begin(const BoardState& rootBoard, int searchTargetDepth, NodeId searchOrigin, unsigned searchTag,
 	const std::vector<Move>& searchedRootMoves, int searchQuiescenceDepth, int searchTimeLimitMs) {
 	root = rootBoard;
-	depth = searchDepth;
+	depth = 1;	//the first iteration; beginIteration follows the deepening from here
+	targetDepth = searchTargetDepth;
 	timeLimitMs = searchTimeLimitMs;
 	quiescenceDepth = searchQuiescenceDepth;
 	completedNodes.clear();
@@ -83,9 +84,9 @@ void SearchRecorder::finish(const SearchResult& result) {
 			dropUnfinishedNodes();
 		}
 	}
-	//stopped before this tree had a result (fixed depth: the answer comes from an earlier, unrecorded depth)
+	//stopped before this tree had a result: the answer comes from an earlier iteration
 	cutShort = cutShort || result.calculatedDepth < depth;
-	//timed search, stopped before the last iteration had anything to say: its complete predecessor is the result
+	//stopped before the last iteration had anything to say: its complete predecessor is the result
 	if (result.calculatedDepth < depth && !completedNodes.empty()) {
 		nodes.swap(completedNodes);
 		depth = completedDepth;
@@ -236,6 +237,7 @@ void SearchRecorder::publish(bool finished) {
 	copy->tag = tag;
 	copy->root = root;
 	copy->depth = depth;
+	copy->targetDepth = targetDepth;
 	copy->timeLimitMs = timeLimitMs;
 	copy->quiescenceDepth = quiescenceDepth;
 	copy->rootMoves = rootMoves;

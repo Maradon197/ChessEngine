@@ -32,7 +32,9 @@ public:
 	void setRecorder(SearchRecorder& recorder);
 	void toggle();
 
-	static constexpr int UPDATE_INTERVAL_MS = 250;	//4 times a second
+	//8 times a second: measured headless with the full recording (250k nodes copied per snapshot), the engine's speed
+	//at 8 Hz stayed within the run-to-run noise (< 1%) of no snapshots at all
+	static constexpr int UPDATE_INTERVAL_MS = 125;
 
 signals:
 	void lineChosen(NodeId origin, const std::vector<Move>& moves);	//a move in the tree was clicked: play these from origin

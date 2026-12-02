@@ -79,12 +79,12 @@ FlightSchoolDialog::FlightSchoolDialog(int quiescenceDepth, QWidget* parent) : Q
 	capBox->setDecimals(1);
 	capBox->setSuffix(tr(" s"));
 	capBox->setValue(2.0);
-	capBox->setToolTip(tr("No single search may take longer. The depth sweep stops at the first depth that would."));
+	capBox->setToolTip(tr("Thinking time of one search: each benchmark position gets one iterative deepening search, at most this long."));
 	form->addRow(tr("Max. time per search"), capBox);
 	depthBox = new QSpinBox(this);
 	depthBox->setRange(1, 30);
 	depthBox->setValue(8);
-	depthBox->setToolTip(tr("The depth sweep and the tactics never search deeper than this"));
+	depthBox->setToolTip(tr("No search of Flight School goes deeper than this"));
 	form->addRow(tr("Max. search depth"), depthBox);
 	quiescenceBox = new QSpinBox(this);
 	quiescenceBox->setRange(MIN_QUIESCENCE_DEPTH, MAX_QUIESCENCE_DEPTH);

@@ -296,6 +296,72 @@ void renderLine(std::ostringstream& out, const LineChart& chart) {
 	out << "</div>";
 }
 
+void renderColumns(std::ostringstream& out, const ColumnChart& chart) {
+	double yMin = 1e300, yMax = -1e300;
+	for (const ColumnSeries& series : chart.series)
+		for (double v : series.values)
+			if (std::isfinite(v) && (!chart.logY || v > 0)) { yMin = std::min(yMin, v); yMax = std::max(yMax, v); }
+	if (chart.categories.empty() || yMin > yMax) { out << "<div class=\"note\">no data</div>"; return; }
+	const int W = 900, H = 300, L = 64, R = 16, T = 12, B = 34;
+	double y0 = 0, y1 = 0;
+	int linearSteps = 4;
+	if (chart.logY) {
+		y0 = std::floor(std::log10(yMin));
+		y1 = std::ceil(std::log10(yMax));
+		if (y1 == y0) y1 += 1;
+	} else {
+		for (int steps = 4; steps <= 6; ++steps) {
+			const double raw = std::max(yMax, 1e-9) / steps;
+			const double magnitude = std::pow(10.0, std::floor(std::log10(raw)));
+			for (double nice : { 1.0, 2.0, 2.5, 5.0, 10.0 })
+				if (nice * magnitude >= raw) {
+					if (y1 == 0 || nice * magnitude * steps < y1) { y1 = nice * magnitude * steps; linearSteps = steps; }
+					break;
+				}
+		}
+	}
+	const double bottom = H - B;
+	//on a log scale the columns grow from the lowest grid line, so the smallest value is still a sliver
+	const auto py = [&](double y) { const double v = chart.logY ? std::log10(std::max(y, 1e-12)) : y; return T + (1 - (v - y0) / (y1 - y0)) * (bottom - T); };
+	out << "<svg viewBox=\"0 0 " << W << ' ' << H << "\" width=\"100%\" role=\"img\">";
+	if (chart.logY) {
+		for (int e = static_cast<int>(y0); e <= static_cast<int>(y1); ++e) {
+			const double value = std::pow(10.0, e);
+			out << "<line class=\"grid\" x1=\"" << L << "\" x2=\"" << W - R << "\" y1=\"" << py(value) << "\" y2=\"" << py(value) << "\"/>";
+			out << "<text x=\"" << L - 8 << "\" y=\"" << py(value) + 4 << "\" text-anchor=\"end\">" << escape(axisLabel(value, chart.yUnit)) << "</text>";
+		}
+	} else {
+		for (int i = 0; i <= linearSteps; ++i) {
+			const double value = y1 * i / linearSteps;
+			out << "<line class=\"grid\" x1=\"" << L << "\" x2=\"" << W - R << "\" y1=\"" << py(value) << "\" y2=\"" << py(value) << "\"/>";
+			out << "<text x=\"" << L - 8 << "\" y=\"" << py(value) + 4 << "\" text-anchor=\"end\">" << escape(axisLabel(value, chart.yUnit)) << "</text>";
+		}
+	}
+	const double groupWidth = static_cast<double>(W - L - R) / static_cast<double>(chart.categories.size());
+	const double inner = groupWidth * 0.8;
+	const double columnWidth = inner / static_cast<double>(std::max<std::size_t>(chart.series.size(), 1));
+	for (std::size_t c = 0; c < chart.categories.size(); ++c) {
+		const double groupLeft = L + groupWidth * static_cast<double>(c) + (groupWidth - inner) / 2;
+		for (std::size_t s = 0; s < chart.series.size(); ++s) {
+			const ColumnSeries& series = chart.series[s];
+			if (c >= series.values.size() || !std::isfinite(series.values[c])) continue;
+			const double value = series.values[c];
+			const double top = std::min(py(value), bottom - 1.0);	//at least a hairline
+			out << "<rect x=\"" << formatFixed(groupLeft + columnWidth * static_cast<double>(s) + 0.5, 1) << "\" y=\"" << formatFixed(top, 1)
+				<< "\" width=\"" << formatFixed(std::max(columnWidth - 1.0, 1.0), 1) << "\" height=\"" << formatFixed(bottom - top, 1)
+				<< "\" rx=\"1.5\" fill=\"" << toneColor(series.tone) << "\"><title>" << escape(series.name) << ", " << escape(chart.xLabel) << ' '
+				<< escape(chart.categories[c]) << ": " << escape(axisLabel(value, chart.yUnit)) << "</title></rect>";
+		}
+		out << "<text x=\"" << formatFixed(L + groupWidth * (static_cast<double>(c) + 0.5), 1) << "\" y=\"" << bottom + 18 << "\" text-anchor=\"middle\">"
+			<< escape(chart.categories[c]) << "</text>";
+	}
+	out << "<text x=\"" << (L + W - R) / 2 << "\" y=\"" << H - 2 << "\" text-anchor=\"middle\">" << escape(chart.xLabel) << "</text>";
+	out << "</svg><div class=\"legend\">";
+	for (const ColumnSeries& series : chart.series)
+		out << "<span><i style=\"background:" << toneColor(series.tone) << "\"></i>" << escape(series.name) << "</span>";
+	out << "</div>";
+}
+
 void renderTable(std::ostringstream& out, const Table& table) {
 	out << "<table class=\"data\"><tr>";
 	for (const std::string& head : table.header) out << "<th>" << escape(head) << "</th>";
@@ -356,6 +422,7 @@ void renderBlocks(std::ostringstream& out, const std::vector<Block>& blocks, con
 				if constexpr (std::is_same_v<T, BarChart>) renderBars(out, b, previous);
 				else if constexpr (std::is_same_v<T, StackChart>) renderStack(out, b);
 				else if constexpr (std::is_same_v<T, LineChart>) renderLine(out, b);
+				else if constexpr (std::is_same_v<T, ColumnChart>) renderColumns(out, b);
 				else if constexpr (std::is_same_v<T, Table>) renderTable(out, b);
 			}
 		}, block);
@@ -506,6 +573,18 @@ void mdBlocks(std::ostringstream& out, const std::vector<Block>& blocks, const P
 							for (const StackSegment& s : row.segments) out << ' ' << formatPercent(total > 0 ? s.value / total : 0, 0) << " |";
 							out << '\n';
 						}
+					}
+				} else if constexpr (std::is_same_v<T, ColumnChart>) {
+					out << "**" << b.title << "** — " << b.subtitle << "\n\n| " << b.xLabel << " |";
+					for (const ColumnSeries& s : b.series) out << ' ' << mdCell(s.name) << " |";
+					out << "\n|---|";
+					for (std::size_t i = 0; i < b.series.size(); ++i) out << "---:|";
+					out << '\n';
+					for (std::size_t c = 0; c < b.categories.size(); ++c) {
+						out << "| " << mdCell(b.categories[c]) << " |";
+						for (const ColumnSeries& s : b.series)
+							out << ' ' << (c < s.values.size() && std::isfinite(s.values[c]) ? axisLabel(s.values[c], b.yUnit) : "") << " |";
+						out << '\n';
 					}
 				} else if constexpr (std::is_same_v<T, LineChart>) {
 					out << "**" << b.title << "** — " << b.subtitle << "\n\n| " << b.xLabel << " |";

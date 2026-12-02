@@ -8,9 +8,10 @@
 class QTimer;
 class SearchRecorder;
 
-//the search window's numbers in two small lines for the analysis sidebar, shown while that window is closed:
-//root moves as a progress bar with the count beside it, then status, thinking time and nodes per second with a
-//triangle for whether the speed went up or down since the last update
+//the search window's numbers in two small lines for the analysis sidebar and the play view:
+//the running iteration as a progress bar (it fills once per depth, over the finished one before it, in a colour that
+//goes from a faint grey at depth 1 to full turquoise at depth 8) with the depth beside it, then status, root moves,
+//thinking time and nodes per second with a triangle for whether the speed went up or down since the last update
 class SearchStatusLine : public QWidget {
 public:
 	explicit SearchStatusLine(QWidget* parent = nullptr);
@@ -35,7 +36,8 @@ private:
 	int searchedMoves = 0;
 	int rootMoves = 0;
 	double seconds = 0;
-	int depth = 0;	//timed search: the iteration (while thinking) or the depth reached
+	int depth = 0;	//the iteration (while thinking) or the depth reached
+	int targetDepth = 0;	//fixed depth: where the iterations end, 0 = timed
 	int timeLimitMs = 0;	//0: fixed depth
 	double rate = 0;	//nodes per second, since the last update while searching, the average when done
 	int trend = 0;	//+1 faster, -1 slower, 0 about the same

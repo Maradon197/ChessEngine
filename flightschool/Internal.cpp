@@ -111,27 +111,85 @@ std::optional<Move> findLegalMove(BoardState& board, std::string_view uci) {
 
 //---------------------------------------------------------------- search probe
 
-SearchProbe::SearchProbe(int rootDepth, Clock::time_point deadline, std::atomic<bool>* cancel)
-	: deadline(deadline), cancel(cancel) {
-	frames.reserve(256);
-	frames.push_back({ rootDepth, 0, 0 });
+ProbeStats& ProbeStats::operator+=(const ProbeStats& other) {
+	mainNodes += other.mainNodes;
+	quiescenceNodes += other.quiescenceNodes;
+	evaluations += other.evaluations;
+	fullGenerations += other.fullGenerations;
+	mainInteriorNodes += other.mainInteriorNodes; mainChildren += other.mainChildren;
+	quietInteriorNodes += other.quietInteriorNodes; quietChildren += other.quietChildren;
+	mainCutoffs += other.mainCutoffs; mainFirstMoveCutoffs += other.mainFirstMoveCutoffs; mainCutoffIndexSum += other.mainCutoffIndexSum;
+	qCutoffs += other.qCutoffs; qFirstMoveCutoffs += other.qFirstMoveCutoffs;
+	for (std::size_t i = 0; i < std::size(cutoffAtIndex); ++i) cutoffAtIndex[i] += other.cutoffAtIndex[i];
+	selDepth = std::max(selDepth, other.selDepth);
+	rootMoves = other.rootMoves;
+	rootBestIndex = other.rootBestIndex;
+	return *this;
 }
 
-void SearchProbe::enterNode(Move, const SearchInfo& child) {
-	if (--untilClockCheck == 0) {	//the clock is expensive compared to a node, look every few thousand
-		untilClockCheck = 2048;
-		if (Clock::now() > deadline || (cancel && cancel->load())) throw SearchAborted{};
+SearchProbe::SearchProbe(Searcher* searcher, int maxDepth, std::atomic<bool>* cancel, std::function<bool(const IterationRecord&)> keepGoing)
+	: searcher(searcher), maxDepth(maxDepth), cancel(cancel), keepGoing(std::move(keepGoing)), start(Clock::now()) {
+	frames.reserve(256);
+	frames.push_back({ maxDepth, 0, 0, 0 });	//counting without beginIteration (timing the probe itself) works too
+}
+
+double SearchProbe::now() const {
+	return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+void SearchProbe::closeIteration(bool completed) {
+	if (!running) return;
+	current.completed = completed;
+	current.endMs = now();
+	iterations.push_back(current);
+	running = false;
+}
+
+void SearchProbe::beginIteration(int depth) {
+	if (ignoring) return;
+	if (running) {
+		closeIteration(true);	//the next one only begins when the one before got through
+		const IterationRecord& done = iterations.back();
+		if (depth > maxDepth || (keepGoing && !keepGoing(done))) {
+			depthLimitHit = true;
+			ignoring = true;
+			if (searcher) searcher->setStopSearchFlag();	//the new iteration ends at its first node
+			return;
+		}
 	}
+	current = IterationRecord{};
+	current.depth = depth;
+	current.startMs = now();
+	running = true;
+	rootBest = -1e9f;
+	frames.clear();
+	frames.push_back({ depth, 0, 0, 0 });
+}
+
+void SearchProbe::finish(bool stopped) {
+	if (ignoring) return;
+	closeIteration(!stopped);	//not stopped: the last iteration ran through (the depth limit or a forced mate)
+}
+
+void SearchProbe::enterNode(Move move, const SearchInfo& child) {
+	if (ignoring) return;
+	if (--untilCancelCheck == 0) {	//an atomic load is cheap, but not free: every few thousand nodes is enough
+		untilCancelCheck = 2048;
+		if (cancel && cancel->load(std::memory_order_relaxed) && searcher) searcher->setStopSearchFlag();
+	}
+	ProbeStats& stats = current.stats;
 	++frames.back().children;
 	if (child.remainingDepth >= 0) ++stats.mainNodes;
 	else ++stats.quiescenceNodes;
 	if (child.remainingDepth <= 0) ++stats.evaluations;
 	else ++stats.fullGenerations;
 	stats.selDepth = std::max(stats.selDepth, child.currentDepth);
-	frames.push_back({ child.remainingDepth, 0, child.minGuaranteedScore });
+	frames.push_back({ child.remainingDepth, 0, child.minGuaranteedScore, move });
 }
 
 void SearchProbe::leaveNode(EvalValue score) {
+	if (ignoring) return;
+	ProbeStats& stats = current.stats;
 	const Frame child = frames.back();
 	frames.pop_back();
 	Frame& parent = frames.back();
@@ -144,7 +202,12 @@ void SearchProbe::leaveNode(EvalValue score) {
 
 	if (frames.size() == 1) {	//a root move: the root never cuts off, but remember where its best move was
 		++stats.rootMoves;
-		if (score > rootBest) { rootBest = score; stats.rootBestIndex = static_cast<int>(parent.children); }
+		if (score > rootBest) {
+			rootBest = score;
+			stats.rootBestIndex = static_cast<int>(parent.children);
+			current.bestMove = child.move;
+			current.score = score;
+		}
 		return;
 	}
 
@@ -163,27 +226,54 @@ void SearchProbe::leaveNode(EvalValue score) {
 	}
 }
 
-SearchRun runSearch(const BoardState& board, int depth, int quiescenceDepth, long long capMs, std::atomic<bool>* cancel) {
+const IterationRecord* SearchRun::deepestComplete() const {
+	for (auto it = iterations.rbegin(); it != iterations.rend(); ++it)
+		if (it->completed) return &*it;
+	return nullptr;
+}
+
+const IterationRecord* SearchRun::completeAt(int depth) const {
+	for (const IterationRecord& iteration : iterations)
+		if (iteration.completed && iteration.depth == depth) return &iteration;
+	return nullptr;
+}
+
+const IterationRecord* SearchRun::unfinished() const {
+	return !iterations.empty() && !iterations.back().completed ? &iterations.back() : nullptr;
+}
+
+ProbeStats SearchRun::totalStats() const {
+	ProbeStats total;
+	total.fullGenerations = 0;
+	for (const IterationRecord& iteration : iterations) total += iteration.stats;
+	return total;
+}
+
+SearchRun runSearch(const BoardState& board, int maxDepth, int quiescenceDepth, long long capMs, std::atomic<bool>* cancel,
+	std::function<bool(const IterationRecord&)> keepGoing) {
 	SearchRun run;
-	run.depth = depth;
+	run.maxDepth = maxDepth;
 	BoardState copy = board;
 	LegalMoveGenerator generator;
 	Evaluator evaluator;
 	auto searcher = std::make_unique<Searcher>();
 	searcher->setMaxQuiescenceDepth(quiescenceDepth);
-	const Clock::time_point start = Clock::now();
-	SearchProbe probe(depth, start + std::chrono::milliseconds(capMs), cancel);
+	if (cancel && cancel->load()) searcher->setStopSearchFlag();
+	SearchProbe probe(searcher.get(), maxDepth, cancel, std::move(keepGoing));
 	searcher->setObserver(&probe);
-	try {
-		const SearchResult result = searcher->searchPosition(copy, generator, evaluator, depth, SearchLimits::NO_SEARCH_TIME_LIMIT);
-		run.completed = true;
-		run.bestMove = result.bestMove;
-		run.score = result.evaluation;
-	} catch (const SearchAborted&) {
-		run.cancelled = cancel && cancel->load();
-	}
+	const Clock::time_point start = Clock::now();
+	//open-ended, so every iteration is reported; the probe ends it after maxDepth, the engine itself after capMs
+	const SearchResult result = searcher->searchPosition(copy, generator, evaluator, SearchLimits::ITERATIVE_DEEPENING,
+		std::max<long long>(capMs, 1));
 	run.ms = millisecondsSince(start);
-	run.stats = probe.getStats();
+	const bool stopped = searcher->wasStopped();
+	probe.finish(stopped);
+	run.iterations = probe.getIterations();
+	run.cancelled = stopped && !probe.stoppedByProbe() && cancel && cancel->load();
+	run.timedOut = stopped && !probe.stoppedByProbe() && !run.cancelled;
+	run.completed = !stopped || probe.stoppedByProbe();
+	run.bestMove = result.bestMove;
+	run.score = result.evaluation;
 	return run;
 }
 
@@ -210,27 +300,18 @@ const std::vector<SweepPosition>& Context::sweep() {
 		if (!position.searchBenchmark) continue;
 		SweepPosition entry;
 		entry.position = &position;
+		if (cancelled()) { entry.stopReason = "cancelled"; sweepCache->push_back(std::move(entry)); continue; }
+		report(std::string(position.name));
 		const BoardState board = boardFromFen(position.fen);
-		for (int depth = 1; depth <= options.maxSearchDepth; ++depth) {
-			if (cancelled()) { entry.stopReason = "cancelled"; break; }
-			report(std::string(position.name) + ", depth " + std::to_string(depth));
-			SearchRun run = runSearch(board, depth, options.quiescenceDepth, options.searchTimeCapMs, options.cancel);
-			entry.runs.push_back(run);
-			if (!run.completed) {
-				entry.stopReason = run.cancelled ? "cancelled" : "depth " + std::to_string(depth) + " hit the " + formatTime(static_cast<double>(options.searchTimeCapMs)) + " cap";
-				break;
-			}
-			//would the next depth blow the cap anyway? Then don't wait for it
-			if (entry.runs.size() >= 2 && depth < options.maxSearchDepth) {
-				const SearchRun& previous = entry.runs[entry.runs.size() - 2];
-				const double growth = std::clamp(run.ms / std::max(previous.ms, 0.01), 2.0, 40.0);
-				if (run.ms * growth > 2.0 * static_cast<double>(options.searchTimeCapMs)) {
-					entry.stopReason = "depth " + std::to_string(depth + 1) + " predicted at ~" + formatTime(run.ms * growth);
-					break;
-				}
-			}
-		}
-		if (entry.stopReason.empty()) entry.stopReason = "reached the depth limit " + std::to_string(options.maxSearchDepth);
+		entry.run = runSearch(board, options.maxSearchDepth, options.quiescenceDepth, options.searchTimeCapMs, options.cancel,
+			[&](const IterationRecord& done) { report(std::string(position.name) + ", depth " + std::to_string(done.depth + 1)); return true; });
+		const SearchRun& run = entry.run;
+		if (run.cancelled) entry.stopReason = "cancelled";
+		else if (const IterationRecord* cut = run.unfinished())
+			entry.stopReason = "depth " + std::to_string(cut->depth) + " unfinished at the " + formatTime(static_cast<double>(options.searchTimeCapMs)) + " cap";
+		else if (run.depth() >= options.maxSearchDepth) entry.stopReason = "reached the depth limit " + std::to_string(options.maxSearchDepth);
+		else if (run.timedOut) entry.stopReason = "hit the cap";
+		else entry.stopReason = "forced mate found at depth " + std::to_string(run.depth());
 		sweepCache->push_back(std::move(entry));
 	}
 	return *sweepCache;

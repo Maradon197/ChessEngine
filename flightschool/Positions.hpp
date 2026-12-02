@@ -13,7 +13,7 @@ struct TestPosition {
 	std::string_view name;
 	std::string_view fen;
 	std::string_view tests;	//what it is good for, shown in the report
-	bool searchBenchmark;	//part of the depth sweep in the search checks (keep these few, they are slow)
+	bool searchBenchmark;	//searched once by the search checks, up to the cap (keep these few, they are slow)
 	std::vector<std::uint64_t> perft;	//known perft counts for depth 1, 2, ... (empty = none)
 };
 
