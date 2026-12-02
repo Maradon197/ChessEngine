@@ -51,7 +51,7 @@ enum class ViewMode {ANALYSIS, PLAY};
 
 //how far the engine looks ahead, in plies (half-moves); chosen on the slider in the play view and the analysis
 constexpr int MIN_SEARCH_DEPTH = 1;
-constexpr int MAX_SEARCH_DEPTH = 10;	//a fixed depth always finishes, however long it takes: the top end is slow
+constexpr int MAX_SEARCH_DEPTH = 16;	//a fixed depth always finishes, however long it takes: the top end is slow
 constexpr int DEFAULT_SEARCH_DEPTH = 5;
 constexpr int DEFAULT_ANALYSIS_DEPTH = 4;
 
