@@ -250,8 +250,9 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 		// (beta cutoff)
 		if (search_result >= current_info.mostAllowedScore) {
 			if (!stopped)
-				tt.store(key, current_info.remainingDepth,
-					scoreToTT(current_info.mostAllowedScore, ply), move, Bound::LOWER);
+				tt.store(key, move, scoreToTT(current_info.mostAllowedScore, ply), 
+					current_info.remainingDepth, Bound::LOWER);
+
 			return current_info.mostAllowedScore;
 		}
 
@@ -274,8 +275,8 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 	if (!stopped) {	//garbage zeroes must not make it into the final tree!
 		const Bound bound = current_info.minGuaranteedScore > original_alpha ? Bound::EXACT : Bound::UPPER;
 		//fail low: no move was best, so keep the old TT move as a hint
-		tt.store(key, current_info.remainingDepth, scoreToTT(current_info.minGuaranteedScore, ply),
-			best_move != 0 ? best_move : tt_move, bound);
+		tt.store(key, best_move != 0 ? best_move : tt_move, 
+			scoreToTT(current_info.minGuaranteedScore, ply), current_info.remainingDepth, bound);
 	}
 
 	return current_info.minGuaranteedScore;
