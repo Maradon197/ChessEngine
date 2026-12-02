@@ -96,6 +96,20 @@ namespace {
 			scores[j] = score;
 		}
 	}
+
+	//same threshold as the mate check in searchPosition
+	constexpr EvalValue MATE_THRESHOLD = -SearchLimits::MATE - SearchLimits::MAX_DEPTH;
+
+	EvalValue scoreToTT(EvalValue score, int ply) {
+		if (score >= MATE_THRESHOLD)  return score + ply;
+		if (score <= -MATE_THRESHOLD) return score - ply;
+		return score;
+	}
+	EvalValue scoreFromTT(EvalValue score, int ply) {
+		if (score >= MATE_THRESHOLD)  return score - ply;
+		if (score <= -MATE_THRESHOLD) return score + ply;
+		return score;
+	}
 }//!namespace
 
 void Searcher::setStopSearchFlag() {
@@ -181,14 +195,35 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 	if (board.getDrawStatus().reason != GameEndingReason::NONE)
 		return static_cast<EvalValue>(0.0f);
 
+	const std::uint64_t key = board.getPosition().hash_key;
+	const EvalValue original_alpha = current_info.minGuaranteedScore;
+	const TTEntry* entry = tt.probe(key);
+
+	if (entry && entry->depth >= current_info.remainingDepth) {
+		const EvalValue tt_score = scoreFromTT(entry->score, ply);
+		//only if the stored result PROVES high/low fail -> TT cutoffs!
+		if (entry->bound != Bound::UPPER && tt_score >= current_info.mostAllowedScore)
+			return current_info.mostAllowedScore;
+		if (entry->bound != Bound::LOWER && tt_score <= current_info.minGuaranteedScore)
+			return current_info.minGuaranteedScore;
+	}
+
+	const Move tt_move = entry ? entry->best_move : 0;
+
 	//pseudo-legal moves, legality is only checked when a move is actually tried
 	MoveList moves = getPseudoLegalMovesInPosition(board.getPosition());
 	orderMoves(moves, board.getPosition());
+
+	//insert hashed best moves first
+	if (tt_move != 0)
+		bringToFront(moves, tt_move);
+
 	//insert previous PV first
 	if (followingPv)
 		followingPv = ply < previousPvLength && bringToFront(moves, previousPv[ply]);
 	bool found_legal_move = false;
 
+	Move best_move = 0;
 	for (std::size_t i = 0; i < moves.count; ++i) {
 		const Move move = moves.moves[i];
 		if (!makeMoveIfLegal(board, move))
@@ -213,14 +248,19 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 		//is the move so good my opponent won't allow it?
 		// -> stop right here
 		// (beta cutoff)
-		if (search_result >= current_info.mostAllowedScore)
+		if (search_result >= current_info.mostAllowedScore) {
+			if (!stopped)
+				tt.store(key, current_info.remainingDepth,
+					scoreToTT(current_info.mostAllowedScore, ply), move, Bound::LOWER);
 			return current_info.mostAllowedScore;
+		}
 
 		//is this my best move so far?
 		// -> raise alpha, keep searching
 		if (search_result > current_info.minGuaranteedScore) {
 			current_info.minGuaranteedScore = search_result;
 			storePv(ply, move);		//PV is the last time we raised our alpha
+			best_move = move;		//hash alpha raising move
 		}
 	}
 
@@ -230,6 +270,12 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 		if (isInCheck(pos.side_to_move, pos))
 			return static_cast<EvalValue>(SearchLimits::MATE + current_info.currentDepth);
 		return static_cast<EvalValue>(0.0f);
+	}
+	if (!stopped) {	//garbage zeroes must not make it into the final tree!
+		const Bound bound = current_info.minGuaranteedScore > original_alpha ? Bound::EXACT : Bound::UPPER;
+		//fail low: no move was best, so keep the old TT move as a hint
+		tt.store(key, current_info.remainingDepth, scoreToTT(current_info.minGuaranteedScore, ply),
+			best_move != 0 ? best_move : tt_move, bound);
 	}
 
 	return current_info.minGuaranteedScore;
@@ -324,6 +370,8 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 
 	stopped = false;	//the outside flag is NOT cleared here: a stop that comes before the search starts still counts
 	nodeCount = 0;
+	tt.clear();
+
 	previousPvLength = 0;
 	followingPv = false;
 	hasDeadline = max_time_ms != SearchLimits::NO_SEARCH_TIME_LIMIT;
@@ -342,10 +390,9 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 	if (root_moves.count > 0)
 		result.bestMove = root_moves.moves[0];	//fallback if even depth 1 gets stopped
 
-	//the observer sees one tree per reported iteration: a fixed depth only reports its last one,
-	//an open-ended search (by time) reports all of them, each announced with beginIteration
 	const bool open_ended = target_depth == SearchLimits::ITERATIVE_DEEPENING;
 	SearchObserver* const saved_observer = observer;
+
 	for (int d = 1; d <= target_depth; ++d) {
 		observer = (open_ended || d == target_depth) ? saved_observer : nullptr;
 		if (open_ended && observer)
@@ -360,7 +407,7 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 		previousPvLength = static_cast<int>(result.previousPrincipalVariation.size());
 		std::copy(result.previousPrincipalVariation.begin(), result.previousPrincipalVariation.end(), previousPv);
 
-		//a forced mate doesn't get better with more depth
+		//a forced mate doesn't get better with more depth (at least how I understand chess)
 		if (std::abs(result.evaluation) >= -SearchLimits::MATE - SearchLimits::MAX_DEPTH)
 			break;
 	}

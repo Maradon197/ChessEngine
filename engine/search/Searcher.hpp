@@ -16,18 +16,18 @@
 //	 when *you* are reading the code and not me.)
 //	Enjoy!
 
+#include <optional>
+#include <algorithm>
+#include <atomic>
+#include <vector>
+#include <chrono>
 
 #include "EngineTypes.hpp"
 #include "DataTypes.hpp"
 #include "BoardState.hpp"
 #include "LegalMoveGenerator.hpp"
 #include "Evaluator.hpp"
-#include <optional>
-#include <algorithm>
-
-#include <atomic>
-#include <vector>
-#include <chrono>
+#include "TranspositionTable.hpp"
 
 class SearchObserver;
 
@@ -52,7 +52,6 @@ struct SearchLimits {
 };
 
 
-//To be passed down recursive search calls
 struct SearchInfo {
 	int remainingDepth;
 	int currentDepth;
@@ -62,7 +61,6 @@ struct SearchInfo {
 	std::optional<EvalValue> quiescenceEval;
 };
 
-//to be returned
 struct SearchResult {
 	Move bestMove = 0;
 	EvalValue evaluation = SearchLimits::MINUS_INFINITY;
@@ -80,13 +78,15 @@ private:
 	bool searchRootIteration(MoveList& root_moves, EvalValue root_scores[], int depth, SearchResult& out);
 
 	std::atomic<bool> stopSearchFlag{ false };	//from outside (GUI thread): stays set until clearStopSearchFlag()
-	bool stopped = false;						//this search got stopped (by the flag or the clock), reset per search
+	bool stopped = false;						
 	static constexpr int MAX_PLIES = SearchLimits::MAX_DEPTH + 1;
 	Move pvTable[MAX_PLIES][MAX_PLIES] = {};		//TODO: proper hashing so this monster can go
 	int pvLength[MAX_PLIES] = {};
 	Move previousPv[MAX_PLIES] = {};
 	int previousPvLength = 0;
 	bool followingPv = false;
+
+	TranspositionTable tt;
 
 	std::chrono::steady_clock::time_point deadline;
 	bool hasDeadline = false;
