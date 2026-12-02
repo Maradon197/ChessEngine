@@ -26,6 +26,18 @@ namespace {
 	constexpr int MAX_HISTORY_SCORE = 700'000;	//history can't climb into the killer band
 	constexpr int NO_KILLER_PLY = -1;
 
+	//smallest step the evaluation makes (1 centipawn): a window this wide only answers "better than x or not?"
+	constexpr EvalValue NULL_WINDOW = 0.01f;
+
+	//null move pruning only pays off with some depth left below the pass
+	constexpr int NULL_MOVE_MIN_DEPTH = 3;
+
+	//only pawns (and the king) left: zugzwang is common, so passing would lie about the position
+	bool hasPiecesBesidesPawns(const Position& pos, Color color) {
+		return (pos.pieces[color][KNIGHT] | pos.pieces[color][BISHOP]
+			| pos.pieces[color][ROOK] | pos.pieces[color][QUEEN]) != 0;
+	}
+
 	bool isCapture(Move m) {
 		return (m & CAPTURE_FLAG) != 0;
 	}
@@ -206,6 +218,36 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 	}
 
 	const Move tt_move = entry ? entry->best_move : 0;
+	const bool in_check = isInCheck(board.getPosition().side_to_move, board.getPosition());
+
+	//null move pruning: if I could pass and my opponent STILL can't get below beta with a shallower search,
+	//then any real move is at least as good (outside of zugzwang): cut the node without trying a single move
+	if (!in_check && ply > 0 && !followingPv
+		&& current_info.remainingDepth >= NULL_MOVE_MIN_DEPTH
+		&& std::abs(current_info.mostAllowedScore) < MATE_THRESHOLD	//no mate proofs from a pass
+		&& hasPiecesBesidesPawns(board.getPosition(), board.getPosition().side_to_move)
+		&& evaluator.overallScore(board.getPosition()) >= current_info.mostAllowedScore) {	//only try it when I'm already doing well
+
+		const int reduction = current_info.remainingDepth >= 6 ? 3 : 2;
+		SearchInfo null_child = {
+			std::max(0, current_info.remainingDepth - 1 - reduction),
+			ply + 1,
+			- current_info.mostAllowedScore,				//null window right at beta:
+			- current_info.mostAllowedScore + NULL_WINDOW	//only "does it fail high?" matters
+		};
+
+		SearchObserver* const hidden_observer = observer;	//a pass isn't a move: keep it out of the recorded tree
+		observer = nullptr;
+		board.makeNullMove();
+		const EvalValue null_score = - recursiveSearch(null_child);
+		board.unmakeMove();
+		observer = hidden_observer;
+
+		if (stopped)
+			return 0.0f;
+		if (null_score >= current_info.mostAllowedScore)
+			return current_info.mostAllowedScore;
+	}
 
 	//pseudo-legal moves, legality is only checked when a move is actually tried
 	MoveList moves = getPseudoLegalMovesInPosition(board.getPosition());

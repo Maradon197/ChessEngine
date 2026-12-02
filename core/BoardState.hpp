@@ -21,6 +21,7 @@ public:
 	}
 
 	bool makeMove(Move m);
+	void makeNullMove();	//search only: the side to move passes. unmakeMove() takes it back
 	int unmakeMove();
 
 	const Position& getPosition() const;

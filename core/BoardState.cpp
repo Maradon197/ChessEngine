@@ -207,6 +207,21 @@ bool BoardState::makeMove(Move m) {
 	return true;
 }
 
+//"passing" isn't legal chess: this only exists for the search (null move pruning)
+void BoardState::makeNullMove() {
+	undoable_history.push_back(position);
+
+	if (position.ep_square != NO_SQUARE) {	//the en passant chance is gone after any move, a pass too
+		position.hash_key ^= Zobrist::epFile[position.ep_square & 7];
+		position.ep_square = NO_SQUARE;
+	}
+	position.hash_key ^= Zobrist::sideToMove;
+	position.side_to_move = !position.side_to_move;
+	position.reversible_halfmove_clock = 0;	//a pass isn't a real move: repetitions don't count across it
+
+	assert(position.hash_key == Zobrist::computeKeyFromScratch(position));
+}
+
 int BoardState::unmakeMove() {
 	Position undo_state = undoable_history.back();
 
