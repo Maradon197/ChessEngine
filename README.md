@@ -3,11 +3,12 @@
 A bitboard chess engine in C++ with a GUI sponsored by Qt.
 
 ```
-app/       the GUI program (ChessEngineGUI): the starter
-core/      engine library (ChessCore): simple, runtime efficient implementation. At least in my dreams
-util/      logic on top of the core that isn't needed for search (ChessUtil), e.g. move notation
-engine/    the good stuff (or the bad stuff, for now). Split in search and evaluate, not using the principles yet.
-gui/       Qt widgets + Doorman (ChessGui): see gui/README.md (slop section- I dont like making frontends)
+app/           the GUI program (ChessEngineGUI): the starter
+core/          engine library (ChessCore): simple, runtime efficient implementation. At least in my dreams
+util/          logic on top of the core that isn't needed for search (ChessUtil), e.g. move notation
+engine/        the good stuff (or the bad stuff, for now). Split in search and evaluate, not using the principles yet.
+flightschool/  Rhea's own test suite for correctness, search metrics and perft
+gui/           Qt widgets + Doorman (ChessGui): see gui/README.md (slop section- I dont like making frontends)
 
 ```
 
@@ -25,11 +26,11 @@ Required versions: CMake 3.19+, a C++20 compiler and Qt 6.5+. Runs best on Clang
 I used Generative AI as follows while writing code:
 - UI creation and changes (Claude Opus 5.5)
 - Research on Chess Engines (Claude Opus 5.5)
+- Late implementation of well-known search heuristics
+- Perft and correctnes tests in flightschool
 
 - Inline code suggestions across the project (Kimi K3 and GPT 5.6-Luna via GitHub Copilot)
 - Code review and bugfixing
 - Identifying performance issues 
 
-AI was NOT used at all in design and conceptualization of the core or engine. 
-
-What are you waiting for? Get the code, have fun and play the engine yourself!
+AI was NOT used at all in conceptualization of the core or engine. 
