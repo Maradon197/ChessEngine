@@ -19,8 +19,7 @@ namespace {
 	constexpr Move PROMOTION_FLAG = Move{ 1 } << 14;
 	constexpr Move CAPTURE_FLAG = Move{ 1 } << 18;
 
-	//move ordering bands: checks, then captures, then quiet moves
-	constexpr int CHECK_BONUS = 1000;
+	//move ordering bands: captures (MVV-LVA inside the band), then quiet moves
 	constexpr int CAPTURE_BONUS = 100;
 
 	bool isCapture(Move m) {
@@ -32,29 +31,6 @@ namespace {
 			if (pos.pieces[color][type] & BB::oneSquareBB(sq))
 				return static_cast<PieceType>(type);
 		return NONE;
-	}
-
-	//Does m give check? Cheap version for move ordering: moves the piece in a copy of
-	//the bitboards (no makeMove) and asks the attack detector about the enemy king
-	//finds:	direct AND discovered checks
-	//misses:	rook checks from castling, discovered checks through an en passant pawn
-	//			fuck me ig
-	bool givesCheck(Move m, const Position& pos) {
-		const Color us = pos.side_to_move;
-		const Bitboard from_bb = BB::oneSquareBB(m & 0x3f);
-		const Bitboard to_bb = BB::oneSquareBB((m >> 6) & 0x3f);
-		const PieceType mover = pieceTypeAt(pos, us, m & 0x3f);
-		const PieceType arriving = (m & PROMOTION_FLAG) ? static_cast<PieceType>((m >> 15) & 0x7) : mover;
-
-		Position after = pos;
-		after.pieces[us][mover] &= ~from_bb;
-		after.pieces[us][arriving] |= to_bb;
-		after.color_occupancy[us] = (after.color_occupancy[us] & ~from_bb) | to_bb;
-		after.total_occupancy = (after.total_occupancy & ~from_bb) | to_bb;
-		//a captured piece stays in the enemy bitboards: it only acts as a blocker there, no harm
-
-		const Square enemy_king = BB::getSquareFromOneSquareBitboard(pos.pieces[!us][KING]);
-		return isSquareAttacked(enemy_king, us, after);
 	}
 
 	//@return: whether m was made (if not, the board is unchanged)
@@ -143,9 +119,6 @@ void Searcher::storePv(int ply, Move move) {
 
 int Searcher::moveOrderScore(Move m, const Position& pos) {
 	int score = 0;
-	if (givesCheck(m, pos))
-		score += CHECK_BONUS;
-
 	if (isCapture(m)) {
 		PieceType victim = pieceTypeAt(pos, !pos.side_to_move, (m >> 6) & 0x3f);
 		if (victim == NONE)
