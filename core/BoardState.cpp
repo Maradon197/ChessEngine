@@ -1,6 +1,7 @@
 #include "BoardState.hpp"
 
 #include <algorithm>
+#include <cassert>
 
 #include "Bitboard.hpp"
 #include "AttackDetector.hpp"
@@ -14,15 +15,13 @@ void BoardState::updateOccupanciesToMatchPieceBB() {
 }
 
 void BoardState::setStartingPosition() {
-	//white pieces
-	position.pieces[WHITE][PAWN] = 0x000000000000FF00ULL;  //Pawns
-	position.pieces[WHITE][KNIGHT] = 0x0000000000000042ULL;  //Knights
-	position.pieces[WHITE][BISHOP] = 0x0000000000000024ULL;  //Bishops
-	position.pieces[WHITE][ROOK] = 0x0000000000000081ULL;  //Rooks
-	position.pieces[WHITE][QUEEN] = 0x0000000000000008ULL;  //Queens
-	position.pieces[WHITE][KING] = 0x0000000000000010ULL;  //King
+	position.pieces[WHITE][PAWN] = 0x000000000000FF00ULL;
+	position.pieces[WHITE][KNIGHT] = 0x0000000000000042ULL;
+	position.pieces[WHITE][BISHOP] = 0x0000000000000024ULL;
+	position.pieces[WHITE][ROOK] = 0x0000000000000081ULL;
+	position.pieces[WHITE][QUEEN] = 0x0000000000000008ULL;
+	position.pieces[WHITE][KING] = 0x0000000000000010ULL;
 
-	//Black pieces
 	position.pieces[BLACK][PAWN] = 0x00FF000000000000ULL;
 	position.pieces[BLACK][KNIGHT] = 0x4200000000000000ULL;
 	position.pieces[BLACK][BISHOP] = 0x2400000000000000ULL;
@@ -30,7 +29,6 @@ void BoardState::setStartingPosition() {
 	position.pieces[BLACK][QUEEN] = 0x0800000000000000ULL;
 	position.pieces[BLACK][KING] = 0x1000000000000000ULL;
 
-	//occupancy
 	position.color_occupancy[WHITE] =
 		position.pieces[WHITE][PAWN] |
 		position.pieces[WHITE][KNIGHT] |
@@ -57,6 +55,8 @@ void BoardState::setStartingPosition() {
 	position.reversible_halfmove_clock = 0;
 
 	position.fullmove_counter = 1;
+
+	position.hash_key = Zobrist::computeKeyFromScratch(position);
 }
 
 const Position& BoardState::getPosition() const {
@@ -66,6 +66,9 @@ const Position& BoardState::getPosition() const {
 bool BoardState::makeMove(Move m) {
 	Position undo_state{ this->position };
 	undoable_history.push_back(undo_state);
+
+	const CastlingInfo old_castling = position.castling_rights;
+	const Square old_ep = position.ep_square;
 
 	//decode move
 	Square source = m & 0x3f;
@@ -101,6 +104,7 @@ bool BoardState::makeMove(Move m) {
 		(destination >= 56 || destination < 8);
 
 	//remove old piece
+	position.hash_key ^= Zobrist::pieceSquare[position.side_to_move][moving_piece_type][source];
 	position.color_occupancy[position.side_to_move] &= ~BB::oneSquareBB(source);
 	position.pieces[position.side_to_move][moving_piece_type] &= ~BB::oneSquareBB(source);
 
@@ -111,6 +115,10 @@ bool BoardState::makeMove(Move m) {
 		const Square rook_source = home_rank + (is_castling_king_side ? 7 : 0);
 		const Square rook_destination = home_rank + (is_castling_king_side ? 5 : 3);
 
+		position.hash_key ^= Zobrist::pieceSquare[position.side_to_move][KING][destination];
+		position.hash_key ^= Zobrist::pieceSquare[position.side_to_move][ROOK][rook_source] 
+						   ^ Zobrist::pieceSquare[position.side_to_move][ROOK][rook_destination];
+
 		position.pieces[position.side_to_move][KING] |= BB::oneSquareBB(destination);
 		position.pieces[position.side_to_move][ROOK] &= ~BB::oneSquareBB(rook_source);
 		position.pieces[position.side_to_move][ROOK] |= BB::oneSquareBB(rook_destination);
@@ -119,19 +127,26 @@ bool BoardState::makeMove(Move m) {
 	}
 	else {//!is_castle
 		if (is_promo) {
-			if (is_capture)
+			if (is_capture) {
+				position.hash_key ^= Zobrist::pieceSquare[!(position.side_to_move)][captured_piece_type][destination];
 				position.pieces[!position.side_to_move][captured_piece_type] &= ~BB::oneSquareBB(destination);
+			}
+			position.hash_key ^= Zobrist::pieceSquare[position.side_to_move][promo_piece_type][destination];
 			position.pieces[position.side_to_move][promo_piece_type] |= BB::oneSquareBB(destination);
 		}
 		else {
-			if (is_capture && !is_ep)
+			if (is_capture && !is_ep) {
+				position.hash_key ^= Zobrist::pieceSquare[!(position.side_to_move)][captured_piece_type][destination];
 				position.pieces[!position.side_to_move][captured_piece_type] &= ~BB::oneSquareBB(destination);
+			}
 			else if (is_ep) {
 				const Square captured_square = position.side_to_move == WHITE ? destination - 8 : destination + 8;
+				position.hash_key ^= Zobrist::pieceSquare[!(position.side_to_move)][PAWN][captured_square];
 				position.pieces[!position.side_to_move][PAWN] &= ~BB::oneSquareBB(captured_square);
 			}
 
 			//quiet move
+			position.hash_key ^= Zobrist::pieceSquare[position.side_to_move][moving_piece_type][destination];
 			position.pieces[position.side_to_move][moving_piece_type] |= BB::oneSquareBB(destination);
 
 			//keep in mind we are not castling right now
@@ -172,11 +187,23 @@ bool BoardState::makeMove(Move m) {
 	else
 		++position.reversible_halfmove_clock;
 
-	position.side_to_move = !position.side_to_move;
 
+	position.hash_key ^= Zobrist::castling[old_castling] 
+		^ Zobrist::castling[position.castling_rights];
+	if (old_ep != NO_SQUARE){
+		position.hash_key ^= Zobrist::epFile[old_ep & 7];
+	}
+	if (position.ep_square != NO_SQUARE) {
+		position.hash_key ^= Zobrist::epFile[position.ep_square & 7];
+	}
+	position.hash_key ^= Zobrist::sideToMove;
+
+
+	position.side_to_move = !position.side_to_move;
 	if (position.side_to_move == WHITE)
 		++position.fullmove_counter;
 
+	assert(position.hash_key == Zobrist::computeKeyFromScratch(position));
 	return true;
 }
 
@@ -193,6 +220,8 @@ int BoardState::unmakeMove() {
 namespace {
 	//same position in the sense of the repetition rule: the clocks don't count
 	bool isSamePosition(const Position& a, const Position& b) {
+		if (a.hash_key != b.hash_key) return false;
+
 		for (int color = WHITE; color <= BLACK; ++color)
 			for (int piece = PAWN; piece <= KING; ++piece)
 				if (a.pieces[color][piece] != b.pieces[color][piece])

@@ -89,6 +89,8 @@ struct Position {
 
 	Clock reversible_halfmove_clock;
 	Clock fullmove_counter;
+
+	std::uint64_t hash_key = 0;
 };
 
 enum class GameResult { WHITE_WIN, BLACK_WIN, DRAW, NONE };
