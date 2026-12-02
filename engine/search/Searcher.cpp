@@ -311,6 +311,8 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 
 		board.unmakeMove();
 		followingPv = false;
+		if (stopped)
+			return 0.0f;	//time's up: unwind right away instead of starting the remaining moves just to abort them
 
 		//is the move so good my opponent won't allow it?
 		// -> stop right here
@@ -414,6 +416,8 @@ EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 		if (observer && !stopped) observer->leaveNode(score);
 
 		board.unmakeMove();
+		if (stopped)
+			return 0.0f;	//same as in recursiveSearch: unwind right away
 
 		if (score >= node.mostAllowedScore) 
 			return node.mostAllowedScore;
