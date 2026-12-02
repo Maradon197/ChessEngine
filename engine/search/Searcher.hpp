@@ -108,6 +108,7 @@ private:
 	Evaluator evaluator;
 	EvalValue recursiveSearch(SearchInfo current_info);
 	EvalValue quiescenceRecursiveSearch(SearchInfo current_info);
+	EvalValue searchChild(const SearchInfo& parent, bool first_move, int reduction);	//PVS + LMR around recursiveSearch
 
 public:
 	//stopping from another thread: the running search returns its best result so far as soon as possible,

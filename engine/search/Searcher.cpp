@@ -32,6 +32,11 @@ namespace {
 	//null move pruning only pays off with some depth left below the pass
 	constexpr int NULL_MOVE_MIN_DEPTH = 3;
 
+	//late move reductions: the first moves of the ordering are searched at full depth, later quiet ones shallower
+	constexpr int LMR_FULL_DEPTH_MOVES = 3;
+	constexpr int LMR_MIN_DEPTH = 3;
+	constexpr int LMR_DEEPER_AFTER_MOVES = 8;	//really late moves get reduced by 2 plies instead of 1
+
 	//only pawns (and the king) left: zugzwang is common, so passing would lie about the position
 	bool hasPiecesBesidesPawns(const Position& pos, Color color) {
 		return (pos.pieces[color][KNIGHT] | pos.pieces[color][BISHOP]
@@ -263,11 +268,13 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 	bool found_legal_move = false;
 
 	Move best_move = 0;
+	int moves_tried = 0;
 	for (std::size_t i = 0; i < moves.count; ++i) {
 		const Move move = moves.moves[i];
 		if (!makeMoveIfLegal(board, move))
 			continue;
 		found_legal_move = true;
+		++moves_tried;
 
 		SearchInfo child_node = {
 			current_info.remainingDepth -1,
@@ -276,9 +283,19 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 			- current_info.minGuaranteedScore		//and vice versa
 		};
 
+		//late, quiet, unforcing moves are probably bad (the ordering didn't like them): look at them shallower first
+		int reduction = 0;
+		if (moves_tried > LMR_FULL_DEPTH_MOVES
+			&& current_info.remainingDepth >= LMR_MIN_DEPTH
+			&& !in_check
+			&& !isCapture(move) && !(move & PROMOTION_FLAG)
+			&& move != killerMoves[ply][0] && move != killerMoves[ply][1]
+			&& !isInCheck(board.getPosition().side_to_move, board.getPosition()))	//the move doesn't give check
+			reduction = moves_tried > LMR_DEEPER_AFTER_MOVES ? 2 : 1;
+
 		//And way dooooown we goo
 		if (observer) observer->enterNode(move, child_node);
-		EvalValue search_result = - recursiveSearch(child_node);
+		EvalValue search_result = searchChild(current_info, moves_tried == 1, reduction);
 		if (observer && !stopped) observer->leaveNode(search_result);	//after a stop the score is garbage
 
 		board.unmakeMove();
@@ -321,6 +338,31 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 	}
 
 	return current_info.minGuaranteedScore;
+}
+
+//searches the move that was just made, from the view of the parent (the score comes back already negated)
+//
+//principal variation search (PVS): after the first move, every move is only asked "are you better than my best
+//so far (alpha)?" with a null window, which is much cheaper than finding out its exact score. With good move
+//ordering the answer is almost always "no". If it's "yes", the move gets searched again with the real window.
+//
+//late move reductions (LMR): a reduced move is first searched [reduction] plies shallower. If that shallow look
+//beats alpha, the move gets a second chance at full depth before anything else is believed.
+EvalValue Searcher::searchChild(const SearchInfo& parent, bool first_move, int reduction) {
+	const EvalValue alpha = parent.minGuaranteedScore;
+	const EvalValue beta = parent.mostAllowedScore;
+	const int depth = parent.remainingDepth - 1;
+	const int ply = parent.currentDepth + 1;
+
+	if (first_move)		//probably the best move: full window right away
+		return - recursiveSearch({ depth, ply, -beta, -alpha });
+
+	EvalValue score = - recursiveSearch({ depth - reduction, ply, -alpha - NULL_WINDOW, -alpha });
+	if (!stopped && reduction > 0 && score > alpha)		//reduced move surprised: full depth, still null window
+		score = - recursiveSearch({ depth, ply, -alpha - NULL_WINDOW, -alpha });
+	if (!stopped && score > alpha && score < beta)		//it really beats alpha: get its exact score
+		score = - recursiveSearch({ depth, ply, -beta, -alpha });
+	return score;
 }
 
 EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
@@ -376,9 +418,10 @@ bool Searcher::searchRootIteration(MoveList& root_moves, EvalValue root_scores[]
 		board.makeMove(move);
 
 		SearchInfo first_child = { depth - 1, 1, -SearchLimits::PLUS_INFINITY, -best_score };
+		const SearchInfo root = { depth, 0, best_score, SearchLimits::PLUS_INFINITY };
 
 		if (observer) observer->enterNode(move, first_child);
-		EvalValue search_result = -recursiveSearch(first_child);
+		EvalValue search_result = searchChild(root, i == 0, 0);	//PVS at the root too, no reductions
 		if (observer && !stopped) observer->leaveNode(search_result);
 
 		board.unmakeMove();
