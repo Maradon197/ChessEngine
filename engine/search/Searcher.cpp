@@ -54,6 +54,17 @@ namespace {
 		return NONE;
 	}
 
+	//most material a capture can win, in pawns: the victim, plus the upgrade if the capturing pawn promotes
+	EvalValue captureGain(Move m, const Position& pos) {
+		PieceType victim = pieceTypeAt(pos, !pos.side_to_move, (m >> 6) & 0x3f);
+		if (victim == NONE)
+			victim = PAWN;	//en passant
+		int gain = Evaluator::MATERIAL[victim];
+		if (m & PROMOTION_FLAG)
+			gain += Evaluator::MATERIAL[QUEEN] - Evaluator::MATERIAL[PAWN];
+		return static_cast<EvalValue>(gain) / 100.0f;
+	}
+
 	//@return: whether m was made (if not, the board is unchanged)
 	bool makeMoveIfLegal(BoardState& board, Move m) {
 		const Color moving_side = board.getPosition().side_to_move;
@@ -386,6 +397,13 @@ EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 	for (std::size_t i = 0; i < moves.count; ++i) {
 
 		const Move move = moves.moves[i];
+
+		//delta pruning: even if I got this piece for free (plus some positional slack), would it lift me to alpha?
+		//if not, the capture is just noise down here
+		if (stand_pat + captureGain(move, board.getPosition()) + SearchLimits::NOISY_MOVE_MINIMUM_DELTA
+			< node.minGuaranteedScore)
+			continue;
+
 		if (!makeMoveIfLegal(board, move))
 			continue;
 

@@ -15,7 +15,6 @@ EvalValue Evaluator::overallScore(const Position& pos) {
 }
 
 namespace {
-	constexpr int MATERIAL[6] = { 100, 320, 330, 500, 900, 0 };
 
 	//piece-square tables from White's view (row 1 = rank 1). 
 	//Value source: Trust me bro (I came up with these)
