@@ -48,6 +48,7 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 - `setPosition`/`playMove`/selecting a node clear the legal moves; send the new list afterwards.
 - Labels: pass SAN to `playMove`/`addTreeNode`; without a label the tree shows coordinates (`e2e4`).
 - `Highlight` and `Arrow` are distinct types; convert with `toSquare()` / `toMove()` (an arrow keeps only from/to bits).
+- Right-drags are user arrows either way; with "Board → Right-drag shows ghost pieces" in the toolbar (`Doorman::setGhostAnnotations`) the board draws them as a see-through copy of the moved piece (colour role "My ghost pieces", blue by default) with the original barely visible and a piece it lands on hidden until the next left click clears the annotations (arrows from empty squares stay arrows). Above and below the board, each side's strip shows the opponent's pieces it has taken and "+n" for the side ahead in material.
 - Node ids are assigned by the Doorman; `ROOT_NODE` (0) is the start position.
 - Promotion picker: appears only if the legal list holds several promotion moves for the dropped square.
 - New game: `clearTree()` then `setPosition(start)`.

@@ -263,10 +263,10 @@ std::optional<SearchResult> searchCandidatesToDepth(Searcher& searcher, SearchOb
 SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, BoardState board, LegalMoveGenerator generator,
 	Evaluator evaluator, const EngineSearchLimit& limit, const std::vector<Move>& candidates) {
 	std::optional<std::chrono::steady_clock::time_point> deadline;
-	if (limit.isTimed()) {
+	if (limit.hasTime()) {
 		deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit.timeMs);
 	}
-	const int lastDepth = limit.isTimed() ? SearchLimits::MAX_DEPTH : std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH);
+	const int lastDepth = limit.hasDepth() ? std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH) : SearchLimits::MAX_DEPTH;
 	SearchResult best{candidates.front(), SearchLimits::MINUS_INFINITY, 0};
 	for (int depth = 1; depth <= lastDepth; ++depth) {
 		observer.beginIteration(depth);
@@ -610,10 +610,11 @@ int main(int argc, char* argv[]) {
 		runningVersion = version;
 		const EngineSearchLimit limit = purpose == SearchPurpose::PLAY ? window.getPlaySearchLimit() : window.getAnalysisSearchLimit();
 		//the searcher always deepens open-ended, so every iteration shows up (the recorder starts at depth 1 and follows
-		//them): timed until the time is up, a fixed depth until depthLimit stops it after that depth
+		//them): until the time is up or until depthLimit stops it after the depth, whichever comes first; with neither
+		//(analysis only) until the position changes or "Move now"
 		const int depth = SearchLimits::ITERATIVE_DEEPENING;
-		const int targetDepth = limit.isTimed() ? 0 : std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH);
-		const std::int64_t timeMs = limit.isTimed() ? limit.timeMs : SearchLimits::NO_SEARCH_TIME_LIMIT;
+		const int targetDepth = limit.hasDepth() ? std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH) : 0;
+		const std::int64_t timeMs = limit.hasTime() ? limit.timeMs : SearchLimits::NO_SEARCH_TIME_LIMIT;
 		const NodeId origin = doorman.getCurrentTreeNode();
 		searchedCandidates = purpose == SearchPurpose::ANALYSIS ? getCandidates() : std::vector<Move>{};
 		const int quiescenceDepth = purpose == SearchPurpose::PLAY ? window.getPlayQuiescenceDepth() : window.getAnalysisQuiescenceDepth();
@@ -623,7 +624,7 @@ int main(int argc, char* argv[]) {
 		searchThread = std::thread([&, version, depth, targetDepth, timeMs, limit, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
 			boardCopy = board, generatorCopy = legalMoveGenerator, evaluatorCopy = evaluator]() mutable {
 			searchRecorder.begin(boardCopy, targetDepth, origin, version, candidates, quiescenceDepth,
-				limit.isTimed() ? limit.timeMs : 0);
+				limit.hasTime() ? limit.timeMs : 0);
 			const SearchResult result = candidates.empty()
 				? searcher.searchPosition(boardCopy, generatorCopy, evaluatorCopy, depth, timeMs)
 				: searchCandidates(searcher, searchRecorder, boardCopy, generatorCopy, evaluatorCopy, limit, candidates);

@@ -47,6 +47,11 @@ public:
 	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//pieces yet to come, pieces about to go
 	void clearEngineAnnotations();
 
+	//right-drags: an arrow, or the piece as a ghost on the target square with the original greyed out (both are the
+	//same user arrows underneath, only drawn differently)
+	void setGhostAnnotations(bool ghosts);
+	bool hasGhostAnnotations() const { return ghostAnnotations; }
+
 	void setColor(ColorRole role, const QColor& color);
 	const QColor& getColor(ColorRole role) const;
 
@@ -67,7 +72,25 @@ protected:
 private:
 	enum class InputState {IDLE, DRAGGING, DIRTY_SELECT};
 
+	//the user's arrows as ghost pieces: where the moved pieces end up, which pieces are greyed out (moved away),
+	//which are hidden (taken), and the arrows that move no piece (from an empty square), which stay arrows
+	struct UserGhost {
+		Square square = NO_SQUARE;
+		Color color = WHITE;
+		PieceType type = PAWN;
+		bool preview = false;	//the drag in progress
+	};
+	struct UserGhostLayout {
+		std::vector<UserGhost> ghosts;
+		Bitboard faded = 0;
+		Bitboard hidden = 0;
+		std::vector<Arrow> arrows;
+		bool previewIsArrow = false;
+	};
+	UserGhostLayout getUserGhostLayout() const;
+
 	int getSquareSize() const;
+	qreal getMaterialStripHeight() const;	//above and below the board: the captured pieces
 	QRect getBoardRect() const;
 	QRectF getSquareRect(Square square) const;
 	QPointF getSquareCenter(Square square) const;
@@ -79,12 +102,14 @@ private:
 
 	void paintBoard(QPainter& painter) const;
 	void paintSelections(QPainter& painter) const;
-	void paintPieces(QPainter& painter) const;
+	void paintPieces(QPainter& painter, Bitboard movedAway, Bitboard hidden) const;
 	void paintLegalMoves(QPainter& painter) const;
-	void paintArrows(QPainter& painter) const;
+	void paintArrows(QPainter& painter, const UserGhostLayout& layout) const;
 	void paintDraggedPiece(QPainter& painter) const;
 	void paintPiece(QPainter& painter, Color color, PieceType type, const QPointF& center) const;
-	void paintGhosts(QPainter& painter) const;
+	void paintPiece(QPainter& painter, Color color, PieceType type, const QPointF& center, qreal scale) const;
+	void paintGhosts(QPainter& painter, const UserGhostLayout& layout) const;
+	void paintMaterial(QPainter& painter) const;
 	void paintArrow(QPainter& painter, Square source, Square destination, const QColor& color) const;
 
 	void handleLeftPress(Square square, const QPointF& cursor);
@@ -103,6 +128,7 @@ private:
 	std::optional<Move> lastMove;
 	Color orientation = WHITE;
 	bool interactive = true;
+	bool ghostAnnotations = false;
 
 	std::vector<Highlight> userHighlights;
 	std::vector<Arrow> userArrows;

@@ -47,7 +47,7 @@ struct SearchLimits {
 	uint64_t maxNodes = NO_SEARCH_NODE_LIMIT;
 
 	static constexpr int MAX_QUIESCENCE_DEPTH = MAX_DEPTH;
-	static constexpr int DEFAULT_QUIESCENCE_DEPTH = 6;
+	static constexpr int DEFAULT_QUIESCENCE_DEPTH = 3;
 	static constexpr EvalValue NOISY_MOVE_MINIMUM_DELTA = 0.51f;
 };
 

@@ -12,9 +12,10 @@ class SearchRecorder;
 //the running iteration as a progress bar (it fills once per depth, over the finished one before it, in a colour that
 //goes from a faint grey at depth 1 to full turquoise at depth 8) with the depth beside it, then status, root moves,
 //thinking time and nodes per second with a triangle for whether the speed went up or down since the last update
+//depthOnly: just the first line (bar and depth), for the play view
 class SearchStatusLine : public QWidget {
 public:
-	explicit SearchStatusLine(QWidget* parent = nullptr);
+	explicit SearchStatusLine(QWidget* parent = nullptr, bool depthOnly = false);
 
 	void setRecorder(SearchRecorder& recorder);
 	QSize sizeHint() const override;
@@ -29,6 +30,7 @@ private:
 
 	SearchRecorder* recorder = nullptr;
 	QTimer* timer = nullptr;
+	bool depthOnly = false;
 	std::uint64_t generation = 0;
 
 	bool haveSearch = false;

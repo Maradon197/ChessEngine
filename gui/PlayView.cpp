@@ -80,15 +80,15 @@ PlayView::PlayView(Doorman& doorman, KeyBindings& keyBindings, QWidget* parent)
 	settingsLayout->setSpacing(4);
 	searchSettings = new SearchSettingsWidget(
 		tr("How many half-moves the engine looks ahead. Deeper is stronger, but slower."),
-		tr("How long the engine thinks about each move. It looks one half-move deeper after the other and plays "
+		tr("How long the engine may think about each move. It looks one half-move deeper after the other and plays "
 			"the best move of the deepest search it finished in time."),
-		QStringLiteral("engine/play"), DEFAULT_SEARCH_DEPTH, engineSettings);
+		QStringLiteral("engine/play"), DEFAULT_SEARCH_DEPTH, false, engineSettings);
 	searchSettings->setMoveNowText(tr("The engine stops thinking and plays the best move it has found so far."));
 	connect(searchSettings, &SearchSettingsWidget::limitChanged, this, &PlayView::searchSettingsChanged);
 	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &PlayView::searchSettingsChanged);
 	connect(searchSettings, &SearchSettingsWidget::moveNowRequested, this, &PlayView::moveNowRequested);
 	settingsLayout->addWidget(searchSettings);
-	searchStatus = new SearchStatusLine(engineSettings);
+	searchStatus = new SearchStatusLine(engineSettings, true);	//only the depth while playing
 	settingsLayout->addSpacing(6);
 	settingsLayout->addWidget(searchStatus);
 

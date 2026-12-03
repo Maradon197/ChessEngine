@@ -9,48 +9,46 @@
 class QLabel;
 class QPushButton;
 class QSlider;
-class PillSwitch;
 
 //the engine's search limits, shared by the analysis sidebar and the play view (each keeps its own values):
-//	limit		a "Depth | Time" pill picks what the first slider sets:
-//				depth	plies the full search looks ahead, up to the horizon
-//				time	how long the engine may think; it deepens ply by ply and keeps the deepest result in time
+//	depth		plies the full search looks ahead, up to the horizon; red beyond SLOW_SEARCH_DEPTH, the far right is no limit
+//	time		how long the engine may think, the far right is no limit
+//				the engine deepens ply by ply and stops at whichever limit it reaches first, keeping the deepest result
+//				allowBothUnlimited: the analysis may search on until the position changes ("go get a coffee"),
+//				the play view has to move eventually, so there one slider always keeps a limit
 //	quiescence	plies of captures the engine may still play out behind the horizon, so it doesn't stop mid-exchange; 0 = off
-//				(only shown with a depth limit; a timed search keeps using the value set there)
 //	Move now	stops the engine's running search for this view: it answers with the best move it has
 class SearchSettingsWidget : public QWidget {
 	Q_OBJECT
 
 public:
-	//settingsPrefix: where the values are kept, e.g. "engine/analysis" -> ".../limit", ".../depth", ".../time", ".../quiescence"
+	//settingsPrefix: where the values are kept, e.g. "engine/analysis" -> ".../depth", ".../time", ".../quiescence"
 	SearchSettingsWidget(const QString& depthTip, const QString& timeTip, const QString& settingsPrefix,
-		int defaultDepth, QWidget* parent = nullptr);
+		int defaultDepth, bool allowBothUnlimited, QWidget* parent = nullptr);
 
 	EngineSearchLimit getLimit() const { return limit; }
-	int getQuiescenceDepth() const { return quiescenceDepth; }	//also used by timed searches, the slider only shows with a depth
+	int getQuiescenceDepth() const { return quiescenceDepth; }
 
 	void setEngineThinking(bool thinking);	//"Move now" is only enabled while the engine thinks for this view
 	void setMoveNowText(const QString& tip);	//what "Move now" does in this view
 
 signals:
-	void limitChanged(const EngineSearchLimit& limit);	//mode, depth or time
+	void limitChanged(const EngineSearchLimit& limit);	//depth or time
 	void quiescenceDepthChanged(int depth);
 	void moveNowRequested();	//stop thinking, answer with the best move so far
 
 private:
-	QSlider* addSlider(QWidget* caption, const QString& tip, int minimum, int maximum, QLabel*& value,
-		QWidget* box = nullptr);	//box: the widget (with a QVBoxLayout) the row goes into, default this
-	void applyMode();	//the slider, its value and tooltip for the current mode, without signals
+	QSlider* addSlider(QSlider* slider, const QString& caption, const QString& tip, int minimum, int maximum, QLabel*& value);
+	void updateLabels();
 	void saveLimit() const;
 
 	QString settingsPrefix;
-	QString depthTip;
-	QString timeTip;
-	PillSwitch* limitSwitch = nullptr;
-	QSlider* limitSlider = nullptr;
-	QLabel* limitValue = nullptr;
+	bool allowBothUnlimited = true;
+	QSlider* depthSlider = nullptr;
+	QSlider* timeSlider = nullptr;
+	QLabel* depthValue = nullptr;
+	QLabel* timeValue = nullptr;
 	QLabel* quiescenceValue = nullptr;
-	QWidget* quiescenceBox = nullptr;
 	QPushButton* moveNowButton = nullptr;
 	EngineSearchLimit limit;
 	int quiescenceDepth = 0;

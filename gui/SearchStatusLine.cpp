@@ -43,8 +43,9 @@ QString formatRate(double rate) {
 
 } // !namespace
 
-SearchStatusLine::SearchStatusLine(QWidget* parent)
-	: QWidget(parent) {
+SearchStatusLine::SearchStatusLine(QWidget* parent, bool onlyDepth)
+	: QWidget(parent)
+	, depthOnly(onlyDepth) {
 	QFont small = font();
 	small.setPointSizeF(small.pointSizeF() * 0.85);
 	setFont(small);
@@ -62,7 +63,7 @@ void SearchStatusLine::setRecorder(SearchRecorder& newRecorder) {
 }
 
 QSize SearchStatusLine::sizeHint() const {
-	return {180, fontMetrics().height() * 2 + 10};
+	return {180, depthOnly ? fontMetrics().height() + 4 : fontMetrics().height() * 2 + 10};
 }
 
 void SearchStatusLine::showEvent(QShowEvent* event) {
@@ -157,6 +158,10 @@ void SearchStatusLine::paintEvent(QPaintEvent* event) {
 			painter.setBrush(depthColor(depth, text));
 			painter.drawRoundedRect(QRectF(track.left(), track.top(), std::max(track.width() * share, track.height()), track.height()), 2.5, 2.5);
 		}
+	}
+
+	if (depthOnly) {
+		return;
 	}
 
 	//line 2: status · time · speed with its triangle

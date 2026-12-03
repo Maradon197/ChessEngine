@@ -382,9 +382,15 @@ std::vector<Principle> Doorman::getPrinciples() const {
 	return principles;
 }
 
+void Doorman::setGhostAnnotations(bool ghosts) {
+	ghostAnnotations = ghosts;
+	if (board) board->setGhostAnnotations(ghosts);
+}
+
 void Doorman::attach(BoardWidget& boardWidget) {
 	board = &boardWidget;
 	applyColors();
+	boardWidget.setGhostAnnotations(ghostAnnotations);
 	connect(&boardWidget, &BoardWidget::moveAttempted, this, &Doorman::moveAttempted);
 	connect(&boardWidget, &BoardWidget::squareSelected, this, &Doorman::squareSelected);
 	connect(&boardWidget, &BoardWidget::selectionCleared, this, &Doorman::selectionCleared);

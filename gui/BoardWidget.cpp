@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 
 #include <QAction>
@@ -31,6 +32,13 @@ constexpr qreal PIECE_SCALE = 0.84;	//king height relative to square size
 constexpr qreal FADED_PIECE_OPACITY = 0.35;	//engine annotation: a piece that is gone once the expected exchange is over
 constexpr int GHOST_FILL_ALPHA = 70;	//engine annotation: a piece that will stand here then, in the engine arrow color
 constexpr int GHOST_OUTLINE_ALPHA = 200;
+constexpr qreal MOVED_AWAY_OPACITY = 0.08;	//right-drag as a ghost: the original stays barely visible where it left
+constexpr qreal USER_GHOST_OPACITY = 0.55;	//the moved piece, see-through, outlined in the ghost color
+constexpr qreal USER_GHOST_PREVIEW_OPACITY = 0.35;	//while the right button is still down
+constexpr qreal MATERIAL_STRIP = 0.42;	//height of the captured-pieces strips above and below the board, in squares
+constexpr qreal MATERIAL_ICON = 0.58;	//captured piece height in the strip
+constexpr std::array<int, 6> START_COUNTS = {8, 2, 2, 2, 1, 1};
+constexpr std::array<int, 6> MATERIAL_VALUES = {1, 3, 3, 5, 9, 0};
 
 struct PieceShapes {
 	std::array<QPainterPath, 6> solid;
@@ -247,6 +255,11 @@ void BoardWidget::clearEngineAnnotations() {
 	update();
 }
 
+void BoardWidget::setGhostAnnotations(bool ghosts) {
+	ghostAnnotations = ghosts;
+	update();
+}
+
 void BoardWidget::setColor(ColorRole role, const QColor& color) {
 	const auto index = static_cast<std::size_t>(role);
 	if (index < COLOR_ROLE_COUNT) {
@@ -263,8 +276,13 @@ QSize BoardWidget::sizeHint() const {
 	return {640, 640};
 }
 
+//leaves room above and below for the captured pieces
 int BoardWidget::getSquareSize() const {
-	return std::max(1, std::min(width(), height()) / 8);
+	return std::max(1, std::min(width() / 8, static_cast<int>(height() / (8 + 2 * MATERIAL_STRIP))));
+}
+
+qreal BoardWidget::getMaterialStripHeight() const {
+	return getSquareSize() * MATERIAL_STRIP;
 }
 
 QRect BoardWidget::getBoardRect() const {
@@ -336,14 +354,80 @@ void BoardWidget::paintEvent(QPaintEvent* event) {
 	Q_UNUSED(event);
 	QPainter painter(this);
 	painter.setRenderHint(QPainter::Antialiasing);
+	const UserGhostLayout ghostLayout = getUserGhostLayout();
 
 	paintBoard(painter);
 	paintSelections(painter);
-	paintPieces(painter);
-	paintGhosts(painter);
+	paintPieces(painter, ghostLayout.faded, ghostLayout.hidden);
+	paintGhosts(painter, ghostLayout);
 	paintLegalMoves(painter);
-	paintArrows(painter);
+	paintArrows(painter, ghostLayout);
 	paintDraggedPiece(painter);
+	paintMaterial(painter);
+}
+
+//plays the user's arrows on a copy of the board, in the order they were drawn, so a piece can be moved on and on
+BoardWidget::UserGhostLayout BoardWidget::getUserGhostLayout() const {
+	UserGhostLayout layout;
+	const bool previewing = isValidSquare(annotationStartSquare) && isValidSquare(annotationCurrentSquare)
+		&& annotationStartSquare != annotationCurrentSquare;
+	if (!ghostAnnotations) {
+		layout.arrows = userArrows;
+		layout.previewIsArrow = previewing;
+		return layout;
+	}
+
+	struct Occupant {
+		bool present = false;
+		Color color = WHITE;
+		PieceType type = PAWN;
+	};
+	std::array<Occupant, 64> squares{};
+	std::array<int, 64> ghostAt{};
+	ghostAt.fill(-1);
+	for (Square square = 0; square < 64; ++square) {
+		Occupant& occupant = squares[square];
+		occupant.present = getPieceAt(square, occupant.color, occupant.type);
+	}
+
+	//false: nothing stands on source, the arrow stays an arrow
+	const auto play = [&](Square source, Square destination, bool preview) {
+		if (!squares[source].present) {
+			return false;
+		}
+		if (ghostAt[source] >= 0) {	//a ghost moves on
+			layout.ghosts[static_cast<std::size_t>(ghostAt[source])].square = NO_SQUARE;
+			ghostAt[source] = -1;
+		} else {	//the real piece leaves
+			layout.faded |= getSquareBit(source);
+		}
+		if (ghostAt[destination] >= 0) {	//takes a ghost
+			layout.ghosts[static_cast<std::size_t>(ghostAt[destination])].square = NO_SQUARE;
+		} else if (squares[destination].present) {	//takes a real piece: gone from view, back with the next left click
+			layout.hidden |= getSquareBit(destination);
+		}
+		Occupant moved = squares[source];
+		if (moved.type == PAWN && (getRank(destination) == 0 || getRank(destination) == 7)) {
+			moved.type = QUEEN;
+		}
+		layout.ghosts.push_back({destination, moved.color, moved.type, preview});
+		ghostAt[destination] = static_cast<int>(layout.ghosts.size()) - 1;
+		squares[destination] = moved;
+		squares[source] = {};
+		return true;
+	};
+
+	for (const Arrow& arrow : userArrows) {
+		if (!play(arrow.getSource(), arrow.getDestination(), false)) {
+			layout.arrows.push_back(arrow);
+		}
+	}
+	//the drag in progress, unless it lands on an existing arrow: letting go there removes it
+	const Arrow preview(annotationStartSquare, annotationCurrentSquare);
+	if (previewing && std::find(userArrows.begin(), userArrows.end(), preview) == userArrows.end()) {
+		layout.previewIsArrow = !play(annotationStartSquare, annotationCurrentSquare, true);
+	}
+	return layout;
 }
 
 void BoardWidget::paintBoard(QPainter& painter) const {
@@ -400,7 +484,7 @@ void BoardWidget::paintSelections(QPainter& painter) const {
 	}
 }
 
-void BoardWidget::paintPieces(QPainter& painter) const {
+void BoardWidget::paintPieces(QPainter& painter, Bitboard movedAway, Bitboard hidden) const {
 	for (Square square = 0; square < 64; ++square) {
 		Color color;
 		PieceType type;
@@ -410,17 +494,19 @@ void BoardWidget::paintPieces(QPainter& painter) const {
 		if (inputState == InputState::DRAGGING && square == selectedSquare) {
 			continue;
 		}
-		painter.setOpacity((fadedSquares & getSquareBit(square)) ? FADED_PIECE_OPACITY : 1.0);
+		const Bitboard bit = getSquareBit(square);
+		if (hidden & bit) {
+			continue;
+		}
+		painter.setOpacity((movedAway & bit) ? MOVED_AWAY_OPACITY : (fadedSquares & bit) ? FADED_PIECE_OPACITY : 1.0);
 		paintPiece(painter, color, type, getSquareCenter(square));
 	}
 	painter.setOpacity(1.0);
 }
 
-//in the engine's color, see-through: where pieces will stand once the exchange the engine expects is over
-void BoardWidget::paintGhosts(QPainter& painter) const {
-	if (engineGhosts.empty()) {
-		return;
-	}
+//engine: in the engine's color, see-through, where pieces will stand once the exchange the engine expects is over
+//user (right-drags as ghosts): the moved piece itself, see-through, with an outline in the user's arrow color
+void BoardWidget::paintGhosts(QPainter& painter, const UserGhostLayout& layout) const {
 	const PieceShapes& shapes = getPieceShapes();
 	const qreal scale = getSquareSize() * PIECE_SCALE;
 	QColor fill = getColor(ColorRole::ENGINE_ARROW);
@@ -441,6 +527,26 @@ void BoardWidget::paintGhosts(QPainter& painter) const {
 			painter.fillPath(detail, outline);
 		}
 	}
+
+	QColor userOutline = getColor(ColorRole::USER_GHOST);
+	userOutline.setAlpha(GHOST_OUTLINE_ALPHA);
+	for (const UserGhost& ghost : layout.ghosts) {
+		if (!isValidSquare(ghost.square) || ghost.type < PAWN || ghost.type > KING) continue;
+		const qreal opacity = ghost.preview ? USER_GHOST_PREVIEW_OPACITY : USER_GHOST_OPACITY;
+		const QPointF center = getSquareCenter(ghost.square);
+		painter.setOpacity(opacity);
+		paintPiece(painter, ghost.color, ghost.type, center);
+		QTransform transform;
+		transform.translate(center.x(), center.y());
+		transform.scale(scale, scale);
+		const QPainterPath solid = transform.map(shapes.solid[ghost.type]);
+		QColor tint = userOutline;
+		tint.setAlpha(GHOST_FILL_ALPHA);
+		painter.fillPath(solid, tint);
+		painter.setOpacity(std::min(1.0, opacity * 1.6));
+		painter.strokePath(solid, QPen(userOutline, std::max(1.5, scale * 0.03)));
+	}
+	painter.setOpacity(1.0);
 }
 
 void BoardWidget::paintLegalMoves(QPainter& painter) const {
@@ -476,15 +582,14 @@ void BoardWidget::paintLegalMoves(QPainter& painter) const {
 	painter.restore();
 }
 
-void BoardWidget::paintArrows(QPainter& painter) const {
+void BoardWidget::paintArrows(QPainter& painter, const UserGhostLayout& layout) const {
 	for (const Arrow& arrow : engineArrows) {
 		paintArrow(painter, arrow.getSource(), arrow.getDestination(), getColor(ColorRole::ENGINE_ARROW));
 	}
-	for (const Arrow& arrow : userArrows) {
+	for (const Arrow& arrow : layout.arrows) {	//all of them, or with ghosts the ones that move no piece
 		paintArrow(painter, arrow.getSource(), arrow.getDestination(), getColor(ColorRole::USER_ARROW));
 	}
-	if (isValidSquare(annotationStartSquare) && isValidSquare(annotationCurrentSquare)
-		&& annotationStartSquare != annotationCurrentSquare) {
+	if (layout.previewIsArrow) {
 		QColor previewColor = getColor(ColorRole::USER_ARROW);
 		previewColor.setAlphaF(previewColor.alphaF() * 0.6f);
 		paintArrow(painter, annotationStartSquare, annotationCurrentSquare, previewColor);
@@ -500,11 +605,15 @@ void BoardWidget::paintDraggedPiece(QPainter& painter) const {
 }
 
 void BoardWidget::paintPiece(QPainter& painter, Color color, PieceType type, const QPointF& center) const {
+	paintPiece(painter, color, type, center, getSquareSize() * PIECE_SCALE);
+}
+
+//scale: the king's height in pixels
+void BoardWidget::paintPiece(QPainter& painter, Color color, PieceType type, const QPointF& center, qreal scale) const {
 	if (type < PAWN || type > KING) {
 		return;
 	}
 	const PieceShapes& shapes = getPieceShapes();
-	const qreal scale = getSquareSize() * PIECE_SCALE;
 
 	QTransform transform;
 	transform.translate(center.x(), center.y());
@@ -576,6 +685,60 @@ void BoardWidget::paintArrow(QPainter& painter, Square source, Square destinatio
 	arrow = arrow.united(head);
 	arrow.setFillRule(Qt::WindingFill);
 	painter.fillPath(arrow, color);
+}
+
+//above and below the board, beside each player: the opponent's pieces that player has taken (most valuable first,
+//equal ones overlapping), then "+n" on the side that is ahead in material.
+//The position is all there is, so taken pieces are what is missing from the start; a promoted piece beyond the
+//starting count stands for a pawn that wasn't taken
+void BoardWidget::paintMaterial(QPainter& painter) const {
+	std::array<std::array<int, 6>, 2> captured{};
+	std::array<int, 2> material{};
+	for (const Color color : {WHITE, BLACK}) {
+		int promoted = 0;
+		for (int type = PAWN; type <= KING; ++type) {
+			const int count = std::popcount(position.pieces[color][type]);
+			material[color] += count * MATERIAL_VALUES[static_cast<std::size_t>(type)];
+			if (type != PAWN) {
+				promoted += std::max(0, count - START_COUNTS[static_cast<std::size_t>(type)]);
+			}
+			captured[color][static_cast<std::size_t>(type)] = std::max(0, START_COUNTS[static_cast<std::size_t>(type)] - count);
+		}
+		captured[color][PAWN] = std::max(0, START_COUNTS[PAWN] - std::popcount(position.pieces[color][PAWN]) - promoted);
+	}
+
+	const QRect board = getBoardRect();
+	const qreal strip = getMaterialStripHeight();
+	const qreal icon = strip * MATERIAL_ICON;
+	QFont font = painter.font();
+	font.setPixelSize(std::max(8, static_cast<int>(strip * 0.55)));
+	font.setBold(true);
+	painter.setFont(font);
+	QColor text = palette().color(QPalette::Text);
+	text.setAlpha(200);
+
+	for (const Color side : {orientation, orientation == WHITE ? BLACK : WHITE}) {
+		const Color opponent = side == WHITE ? BLACK : WHITE;
+		const bool bottom = side == orientation;
+		const qreal centerY = bottom ? board.bottom() + 1 + strip / 2 : board.top() - strip / 2;
+		qreal x = board.left() + icon * 0.4;
+		for (const PieceType type : {QUEEN, ROOK, BISHOP, KNIGHT, PAWN}) {
+			const int count = captured[opponent][static_cast<std::size_t>(type)];
+			for (int index = 0; index < count; ++index) {
+				paintPiece(painter, opponent, type, QPointF(x, centerY), icon);
+				x += icon * 0.42;
+			}
+			if (count > 0) {
+				x += icon * 0.4;
+			}
+		}
+		const int lead = material[side] - material[opponent];
+		if (lead > 0) {
+			painter.setPen(text);
+			painter.drawText(QRectF(x - icon * 0.3, centerY - strip / 2, board.width(), strip),
+				Qt::AlignLeft | Qt::AlignVCenter, QString("+%1").arg(lead));
+		}
+	}
 }
 
 void BoardWidget::mousePressEvent(QMouseEvent* event) {

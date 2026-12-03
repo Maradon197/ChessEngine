@@ -94,16 +94,16 @@ protected:
 			const SearchSnapshot& snapshot = model->getSnapshot();
 			const bool done = snapshot.finished;
 			tiles.push_back({done ? tr("Done") : tr("Thinking"), tr("status"), done ? BEST_COLOR : SEARCHING_COLOR});
-			//every search deepens iteration by iteration: timed until the time is up, a fixed depth up to that depth;
-			//cut short: the shown depth wasn't searched for every root move
-			const bool fixedDepth = snapshot.timeLimitMs <= 0;
-			QString depthCaption = fixedDepth ? (done ? tr("Maximum depth") : tr("Iteration"))
-				: done ? tr("Depth reached · %1 s").arg(snapshot.timeLimitMs / 1000.0, 0, 'g', 3)
-				: tr("Iteration · %1 s").arg(snapshot.timeLimitMs / 1000.0, 0, 'g', 3);
+			//every search deepens iteration by iteration, up to its depth or until its time is up, whichever comes first
+			//(either may be unlimited); cut short: the shown depth wasn't searched for every root move
+			QString depthCaption = done ? (snapshot.timeLimitMs > 0 ? tr("Depth reached") : tr("Maximum depth")) : tr("Iteration");
+			if (snapshot.timeLimitMs > 0) {
+				depthCaption += tr(" · %1 s").arg(snapshot.timeLimitMs / 1000.0, 0, 'g', 3);
+			}
 			if (snapshot.cutShort) {
 				depthCaption += tr(" · cut short");
 			}
-			const QString depthValue = fixedDepth && !done && snapshot.targetDepth > 0
+			const QString depthValue = !done && snapshot.targetDepth > 0
 				? QString("%1/%2").arg(snapshot.depth).arg(snapshot.targetDepth) : QString::number(snapshot.depth);
 			tiles.push_back({depthValue, depthCaption, {}});
 			const QString current = snapshot.currentPly > snapshot.depth	//in the quiescence search behind the horizon

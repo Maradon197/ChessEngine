@@ -80,6 +80,7 @@ public:
 	void setThemeMode(ThemeMode mode);
 	void setColor(ColorRole role, ColorValue color);
 	void resetColors();
+	void setGhostAnnotations(bool ghosts);	//right-drags show the moved piece as a ghost instead of an arrow (GUI thread)
 
 	//queries
 	std::vector<Move> getMovesToTreeNode(NodeId id) const;	//GUI thread only
@@ -122,6 +123,7 @@ private:
 	void applyColors();
 
 	QPointer<BoardWidget> board;
+	bool ghostAnnotations = false;	//kept for a board attached later
 	QPointer<MoveTreeOverlay> moveTree;
 	QPointer<EvalSquareWidget> evalSquare;
 	QPointer<EvalCriteriaWidget> evalCriteria;

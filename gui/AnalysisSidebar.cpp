@@ -44,9 +44,10 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	depthLayout->setSpacing(4);
 	searchSettings = new SearchSettingsWidget(
 		tr("How many half-moves the engine searches for the score and its arrow. Deeper is more exact, but slower."),
-		tr("How long the engine thinks about every position for the score and its arrow. It looks one half-move deeper "
-			"after the other and shows the deepest result it finished in time."),
-		QStringLiteral("engine/analysis"), DEFAULT_ANALYSIS_DEPTH, depthSettings);
+		tr("How long the engine may think about every position for the score and its arrow. It looks one half-move deeper "
+			"after the other and shows the deepest result it finished in time. With both limits off it keeps going "
+			"until the position changes."),
+		QStringLiteral("engine/analysis"), DEFAULT_ANALYSIS_DEPTH, true, depthSettings);
 	depthLayout->addWidget(searchSettings);
 	connect(searchSettings, &SearchSettingsWidget::limitChanged, this, &AnalysisSidebar::searchLimitChanged);
 	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &AnalysisSidebar::quiescenceDepthChanged);
@@ -71,11 +72,12 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	depthLayout->addSpacing(2);
 	depthLayout->addWidget(searchStatus);
 
-	//board control first with the overall score under it, then why, then why the arrow's move
+	//board control first with the overall score under it, then why, the engine settings, and at the bottom why the
+	//arrow's move: it changes size while the engine searches, down there it doesn't push anything else around
 	layout->addWidget(new EvalSquareWidget(doorman, column));
 	layout->addWidget(new EvalCriteriaWidget(doorman, column));
-	layout->addWidget(new MoveExplanationWidget(doorman, column));
 	layout->addWidget(depthSettings);
+	layout->addWidget(new MoveExplanationWidget(doorman, column));
 	layout->addStretch(1);
 
 	content = new QScrollArea(this);

@@ -39,8 +39,8 @@ struct SearchSnapshot {
 	unsigned tag = 0;	//whatever the caller passed to begin(), e.g. which request this search answers
 	BoardState root;	//the searched position with its history, the window replays moves on copies for the move names
 	int depth = 0;	//plies, the horizon: the iteration being searched (or, when finished, the one the result is from)
-	int targetDepth = 0;	//a fixed-depth search: the depth its iterations go up to, 0 = timed
-	int timeLimitMs = 0;	//a timed search: its budget (it deepens until then), 0 = fixed depth
+	int targetDepth = 0;	//the depth its iterations go up to, 0 = no depth limit
+	int timeLimitMs = 0;	//its time budget (it deepens until then at most), 0 = no time limit
 	int quiescenceDepth = 0;	//plies of captures the engine may play out behind the horizon, 0 = off
 	std::vector<Move> rootMoves;	//the root moves this search looks at, empty: all legal ones
 	std::vector<SearchTreeNode> nodes;	//parents before their children, children in search order
@@ -80,9 +80,9 @@ public:
 	SearchRecorder();
 
 	//engine thread, around Searcher::searchPosition
-	void begin(const BoardState& root, int targetDepth, NodeId origin = ROOT_NODE, unsigned tag = 0,	//targetDepth: 0 = timed
+	void begin(const BoardState& root, int targetDepth, NodeId origin = ROOT_NODE, unsigned tag = 0,	//targetDepth: 0 = no depth limit
 		const std::vector<Move>& rootMoves = {}, int quiescenceDepth = 0,	//rootMoves: only these are searched, empty: all
-		int timeLimitMs = 0);	//timed search: its budget, 0 = fixed depth
+		int timeLimitMs = 0);	//its time budget, 0 = no time limit
 	void finish(const SearchResult& result);
 
 	//SearchObserver, engine thread

@@ -28,6 +28,7 @@ enum class ColorRole {
 	LIGHT_SQUARE, DARK_SQUARE, LAST_MOVE, SELECTION, LEGAL_MOVE,
 	USER_HIGHLIGHT, USER_ARROW, ENGINE_HIGHLIGHT, ENGINE_ARROW,
 	EVAL_PANEL, MOVES_PANEL, PRINCIPLES_PANEL,
+	USER_GHOST,	//added last: the saved colors are stored by index
 	COUNT
 };
 constexpr std::size_t COLOR_ROLE_COUNT = static_cast<std::size_t>(ColorRole::COUNT);
@@ -51,31 +52,36 @@ enum class ViewMode {ANALYSIS, PLAY};
 
 //how far the engine looks ahead, in plies (half-moves); chosen on the slider in the play view and the analysis
 constexpr int MIN_SEARCH_DEPTH = 1;
-constexpr int MAX_SEARCH_DEPTH = 16;	//a fixed depth always finishes, however long it takes: the top end is slow
-constexpr int DEFAULT_SEARCH_DEPTH = 5;
-constexpr int DEFAULT_ANALYSIS_DEPTH = 4;
+constexpr int MAX_SEARCH_DEPTH = 24;	//a fixed depth always finishes, however long it takes: the top end is slow
+constexpr int SLOW_SEARCH_DEPTH = 16;	//beyond this the slider shows red: these depths can take very long
+constexpr int DEFAULT_SEARCH_DEPTH = 11;
+constexpr int DEFAULT_ANALYSIS_DEPTH = 11;
 
-//or how long the engine may think: it deepens one ply after the other and plays the deepest result it has in time
+//and how long the engine may think: it deepens one ply after the other and keeps the deepest result it has in time
 //the slider picks one of these steps
 inline constexpr std::array<int, 11> SEARCH_TIME_STEPS_MS = {
 	500, 1000, 2000, 3000, 5000, 10000, 15000, 20000, 30000, 45000, 60000};
-constexpr int DEFAULT_SEARCH_TIME_MS = 5000;
+constexpr int DEFAULT_SEARCH_TIME_MS = 3000;
 
-//what limits a search: the "Depth | Time" pill above the slider
-enum class SearchLimitMode {DEPTH, TIME};
+//what limits a search: both at once, the engine stops at whichever it reaches first
+//(each slider's far right end means no limit; the play view never lets both be unlimited, the analysis does)
+constexpr int UNLIMITED_SEARCH_DEPTH = 0;
+constexpr int UNLIMITED_SEARCH_TIME = 0;
 
 struct EngineSearchLimit {
-	SearchLimitMode mode = SearchLimitMode::DEPTH;
-	int depth = DEFAULT_SEARCH_DEPTH;	//plies, used in DEPTH mode
-	int timeMs = DEFAULT_SEARCH_TIME_MS;	//used in TIME mode
+	int depth = DEFAULT_SEARCH_DEPTH;	//plies, UNLIMITED_SEARCH_DEPTH = deepen until the time is up (or until stopped)
+	int timeMs = DEFAULT_SEARCH_TIME_MS;	//UNLIMITED_SEARCH_TIME = think until the depth is reached (or until stopped)
 
-	bool isTimed() const { return mode == SearchLimitMode::TIME; }
+	bool hasDepth() const { return depth != UNLIMITED_SEARCH_DEPTH; }
+	bool hasTime() const { return timeMs != UNLIMITED_SEARCH_TIME; }
 	bool operator==(const EngineSearchLimit& other) const = default;
 };
 //plies of captures behind the horizon (quiescence search), 0 = off
 constexpr int MIN_QUIESCENCE_DEPTH = 0;
 constexpr int MAX_QUIESCENCE_DEPTH = 12;
-constexpr int DEFAULT_QUIESCENCE_DEPTH = 6;	//same as SearchLimits::DEFAULT_QUIESCENCE_DEPTH
+constexpr int DEFAULT_QUIESCENCE_DEPTH = 3;	//the GUI's own default, the engine's SearchLimits::DEFAULT_QUIESCENCE_DEPTH is separate
+//raised when the defaults above change: settings saved under an older version start over from the new defaults once
+constexpr int SEARCH_DEFAULTS_VERSION = 2;
 
 //own types so they can't be mixed up with Square and Move
 class Highlight {
