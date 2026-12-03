@@ -21,6 +21,7 @@ Required versions: CMake 3.19+, a C++20 compiler and Qt 6.5+. Runs best on Clang
 - **Qt Creator:** *Open Project…* → `CMakeLists.txt`, choose a Qt 6 kit.
 - **Without Qt:** configure with `-DCHESS_BUILD_GUI=OFF` to build only the core lib.
 
+- Console build with `cmake --build build`
 
 ## AI disclaimer:
 I used Generative AI as follows while writing code:
