@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
+#include <charconv>
 
 #include "Evaluator.hpp"
 #include "Fen.hpp"
@@ -16,8 +17,8 @@ namespace flightschool {
 
 std::string formatFixed(double value, int decimals) {
 	char buffer[64];
-	std::snprintf(buffer, sizeof buffer, "%.*f", decimals, value);
-	return buffer;
+	auto [end, ec] = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::fixed, decimals);
+	return std::string(buffer, ec == std::errc{} ? end : buffer);
 }
 
 std::string formatCount(double value) {
