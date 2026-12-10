@@ -15,11 +15,11 @@ namespace { //This looks like unnecessary overhead, but I believe it may come in
     }
 }
 
-std::array<float, size_t(ComponentId::COUNT)> evaluateAllScores (const EvalContext& ctx) {
-    std::array<float, size_t(ComponentId::COUNT)> results{};
+std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScores (const EvalContext& ctx) {
+    std::array<ComponentResult, size_t(ComponentId::COUNT)> results{};
 
     for(std::size_t i = 0; i < static_cast<std::size_t>(ComponentId::COUNT); ++i) {
-        results[i] = evaluateScore(ctx, i);
+        results[i].score = evaluateScore(ctx, i);
     }
 
     return results;

@@ -1,6 +1,7 @@
 #ifndef INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP
 #define INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP
 
+#include <array>
 #include <cstdint>
 #include <string_view>
 #include <optional>
@@ -242,12 +243,20 @@ struct PrincipleInfo {
 	PrincipleEvalFunction calculateScore = nullptr;
 };
 
+
+struct EvidenceBitboards {
+	Bitboard ownSquares = 0;
+	Bitboard enemySquares = 0;
+	MoveList ownMoves{};
+	MoveList enemyMoves{};
+};
+
 using ComponentEvalFunction = float (*)(const EvalContext&);
-using ComponentEvidenceFunction = Bitboard (*)(const EvalContext&);
+using ComponentEvidenceFunction = EvidenceBitboards (*)(const EvalContext&);
 
 struct ComponentResult {
 	float score;
-	std::optional<Bitboard> evidence;
+	std::optional<EvidenceBitboards> evidence;
 };
 
 struct ComponentInfo {
