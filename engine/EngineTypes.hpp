@@ -207,7 +207,7 @@ enum class ComponentId {
 	RELATIVE_LEAD,
 
 	COUNT
-}
+};
 
 
 constexpr PrincipleDifficulty getPrincipleDifficulty(int spotElo) {
@@ -215,7 +215,7 @@ constexpr PrincipleDifficulty getPrincipleDifficulty(int spotElo) {
 		: spotElo <= 1200 ? PrincipleDifficulty::INTERMEDIATE
 		: spotElo <= 1800 ? PrincipleDifficulty::ADVANCED
 		: PrincipleDifficulty::EXPERT;
-}
+};
 
 
 struct EvalContext {
@@ -248,15 +248,15 @@ using ComponentEvidenceFunction = Bitboard (*)(const EvalContext&);
 struct ComponentResult {
 	float score;
 	std::optional<Bitboard> evidence;
-}
+};
 
 struct ComponentInfo {
 	ComponentId id = ComponentId::COUNT;
 
 	ComponentEvalFunction calculateScore = nullptr;
-	ComponentEvidenceFunction calculateEvidence = nullptr;
+	ComponentEvidenceFunction gatherEvidence = nullptr;
 
 	Bitboard scope = 0;	//idea: if nothing inside the scope changed (~ pos.totalOccupancy & scope), dont re-calc!
-}
+};
 
 #endif //!INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP

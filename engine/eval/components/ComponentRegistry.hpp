@@ -14,6 +14,12 @@ std::array<ComponentInfo, size_t(ComponentId::COUNT)> evaluateAllScoresWithEvide
 
 inline constexpr std::array COMPONENTS = {
     //TODO: component declarations and function references
-}
+    ComponentInfo {
+        .id = ComponentId::KING_HARASSERS,
+        .calculateScore = components::kingHarassersScore,
+        .gatherEvidence = components::kingHarassersEvidence,
+        .scope = 0xFFFFFFFFFFFF //TODO: find a proper way to scope principles by function
+    }
+};
 
 #endif //!INCLULDED__CHESS_ENGINE__COMPONENTS_HPP

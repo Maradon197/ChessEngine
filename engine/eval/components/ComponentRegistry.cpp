@@ -4,25 +4,37 @@
 
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
+
+namespace { //This looks like unnecessary overhead, but I believe it may come in handy in future re-calc checks
+    inline float evaluateScore(const EvalContext& ctx, std::size_t component_index) {
+        return COMPONENTS[component_index].calculateScore(ctx);
+    }
+
+    inline Bitboard gatherEvidence(const EvalContext& ctx, std::size_t component_index) {
+        return COMPONENTS[component_index].gatherEvidence(ctx);
+    }
+}
+
 std::array<float, size_t(ComponentId::COUNT)> evaluateAllScores (const EvalContext& ctx) {
     std::array<float, size_t(ComponentId::COUNT)> results{};
 
-    //TODO: outsource this to a helper and call it from both evaluate functions
     for(std::size_t i = 0; i < static_cast<std::size_t>(ComponentId::COUNT); ++i) {
-        results[i] = COMPONENTS[i].calculateScore(ctx);
+        results[i] = evaluateScore(ctx, i);
     }
 
     return results;
 }
 
-//TODO: Use ComponentResult instead of info!
-std::array<ComponentInfo, size_t(ComponentId::COUNT)> evaluateAllWithEvidence (const EvalContext& ctx) {
-    std::array<ComponentInfo, size_t(ComponentId::COUNT)> results{};
+std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllWithEvidence (const EvalContext& ctx) {
+    std::array<ComponentResult, size_t(ComponentId::COUNT)> results{};
 
     for(std::size_t i = 0; i < static_cast<std::size_t>(ComponentId::COUNT); ++i) {
         results[i] = {
-            //TODO
+            evaluateScore(ctx, i),
+            gatherEvidence(ctx, i)
         };
     }
+
+    return results;
 }
 
