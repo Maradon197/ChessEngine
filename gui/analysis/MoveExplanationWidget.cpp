@@ -59,11 +59,13 @@ QFont makeMoveFont(const QFont& base) {
 
 QString getHintText(const MoveExplanation& explanation) {
 	if (explanation.allPrinciplesEnabled) {
-		return MoveExplanationWidget::tr("You found a (for now not so) rare one: none of Rhea's principles has anything to say about this move. "
-			"Please send the PGN and the move number, or a screenshot, to me.");
+		/*return MoveExplanationWidget::tr("You found a (for now not so) rare one: none of Rhea's principles has anything to say about this move. "
+			"Please send the PGN and the move number, or a screenshot, to me.");*/
+		return MoveExplanationWidget::tr("Principles are under construction right now, sorry!");
 	}
-	return MoveExplanationWidget::tr("None of your switched-on principles has anything to say about this move. "
-		"Some of the switched-off ones might: open the principle drawer and switch on more.");
+	/*return MoveExplanationWidget::tr("None of your switched-on principles has anything to say about this move. "
+		"Some of the switched-off ones might: open the principle drawer and switch on more.");*/
+	return MoveExplanationWidget::tr("Principles are under construction right now, sorry!");
 }
 
 QString getDelayToolTip(int plies) {

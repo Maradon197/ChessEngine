@@ -1,6 +1,7 @@
 #include "TutorialOverlay.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include <QDir>
@@ -14,7 +15,9 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
@@ -36,6 +39,7 @@ const char* const MARKER_TEXT = R"rhea(ChessEngineGUI - tutorial marker
 This file only tells the app that the tutorial has been shown.
 Delete it, or change anything in it, and the tutorial plays again on the next start.
 It can also be replayed any time with the "Tutorial" button in the top bar.
+Tour version 2: the chess.com-style tour (December 2026).
 
 
                          ___
@@ -74,6 +78,30 @@ bool hasArea(const QRectF& rect) {
 	return rect.width() >= 1 && rect.height() >= 1;
 }
 
+const QColor WIP_COLOR(224, 123, 31);
+
+QColor mixColors(const QColor& from, const QColor& to, qreal t) {
+	return QColor::fromRgbF(from.redF() + (to.redF() - from.redF()) * t, from.greenF() + (to.greenF() - from.greenF()) * t,
+		from.blueF() + (to.blueF() - from.blueF()) * t);
+}
+
+//the names the lesson texts use in {key:...}
+std::optional<KeyAction> findKeyAction(const QString& name) {
+	static const std::pair<const char*, KeyAction> NAMES[] = {
+		{"TOGGLE_SIDEBAR", KeyAction::TOGGLE_SIDEBAR}, {"MOVE_TREE", KeyAction::MOVE_TREE},
+		{"PRINCIPLE_DRAWER", KeyAction::PRINCIPLE_DRAWER}, {"CLOSE_DRAWER", KeyAction::CLOSE_DRAWER},
+		{"TREE_BACK", KeyAction::TREE_BACK}, {"TREE_FORWARD", KeyAction::TREE_FORWARD},
+		{"SWITCH_MODE", KeyAction::SWITCH_MODE}, {"FOCUS_MODE", KeyAction::FOCUS_MODE},
+		{"SEARCH_WINDOW", KeyAction::SEARCH_WINDOW}, {"GAME_LIST", KeyAction::GAME_LIST},
+	};
+	for (const auto& [text, action] : NAMES) {
+		if (name == QLatin1String(text)) {
+			return action;
+		}
+	}
+	return std::nullopt;
+}
+
 QColor withAlpha(QColor color, int alpha) {
 	color.setAlpha(alpha);
 	return color;
@@ -95,7 +123,7 @@ TutorialOverlay::TutorialOverlay(QWidget& window, std::vector<TutorialLesson> le
 	boxLayout->setSpacing(12);
 
 	textLabel = new QLabel(box);
-	textLabel->setTextFormat(Qt::MarkdownText);
+	textLabel->setTextFormat(Qt::RichText);	//markdown, turned into rich text by renderText
 	textLabel->setWordWrap(true);
 	textLabel->setOpenExternalLinks(true);
 	textLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
@@ -263,7 +291,7 @@ void TutorialOverlay::showLesson(int index) {
 	const TutorialLesson& lesson = lessons[static_cast<std::size_t>(index)];
 	const bool last = index + 1 == static_cast<int>(lessons.size());
 
-	textLabel->setText(lesson.text);
+	textLabel->setText(renderText(lesson.text));
 	textLabel->setVisible(!lesson.text.isEmpty());
 	stepLabel->setText(QString("%1 / %2").arg(index + 1).arg(lessons.size()));
 	nextButton->setText(last ? tr("Finish") : tr("Next"));
@@ -367,6 +395,49 @@ void TutorialOverlay::placeBox(const QRectF& target) {
 	position.setX(std::clamp(position.x(), bounds.left(), std::max(bounds.left(), bounds.right() - size.width())));
 	position.setY(std::clamp(position.y(), bounds.top(), std::max(bounds.top(), bounds.bottom() - size.height())));
 	box->move(position.toPoint());
+}
+
+void TutorialOverlay::setKeyNames(KeyNameLookup lookup) {
+	keyNames = std::move(lookup);
+}
+
+//markdown first, so the placeholders pass through it as plain text, then they are swapped for styled spans; rich text
+//knows no rounded corners or padding, so a key cap is a tinted run with a no-break space on each side
+QString TutorialOverlay::renderText(const QString& markdown) const {
+	if (markdown.isEmpty()) {
+		return {};
+	}
+	QTextDocument document;
+	document.setDefaultFont(textLabel->font());
+	document.setMarkdown(markdown);
+	QString html = document.toHtml();
+
+	const QColor background = palette().color(QPalette::Window);
+	const QColor text = palette().color(QPalette::WindowText);
+	const qreal pointSize = textLabel->font().pointSizeF();
+	const QString smallSize = pointSize > 0 ? QString(" font-size:%1pt;").arg(pointSize * 0.9, 0, 'f', 1) : QString();
+	const QString tinySize = pointSize > 0 ? QString(" font-size:%1pt;").arg(pointSize * 0.75, 0, 'f', 1) : QString();
+
+	static const QRegularExpression KEY_PATTERN(QStringLiteral("\\{key:([A-Z_]+)\\}"));
+	QString result;
+	qsizetype last = 0;
+	for (const QRegularExpressionMatch& match : KEY_PATTERN.globalMatch(html)) {
+		result += html.mid(last, match.capturedStart() - last);
+		last = match.capturedEnd();
+		const std::optional<KeyAction> action = findKeyAction(match.captured(1));
+		if (!action || !keyNames) {
+			result += match.captured(0);
+			continue;
+		}
+		result += QString("<span style=\"background-color:%1; color:%2; font-weight:600;%3\">&nbsp;%4&nbsp;</span>")
+			.arg(mixColors(background, text, 0.16).name(), text.name(), smallSize, keyNames(*action).toHtmlEscaped());
+	}
+	result += html.mid(last);
+
+	const QString tag = QString("<span style=\"background-color:%1; color:#ffffff; font-weight:700;%2\">&nbsp;%3&nbsp;</span>")
+		.arg(WIP_COLOR.name(), tinySize, tr("UNDER CONSTRUCTION").toHtmlEscaped());
+	result.replace(QStringLiteral("{wip}"), tag);
+	return result;
 }
 
 void TutorialOverlay::watch(QWidget* widget) {

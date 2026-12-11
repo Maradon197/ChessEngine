@@ -40,7 +40,7 @@ enum class TutorialTarget {
 
 //one step of the tutorial, the list itself is in TutorialLessons.cpp
 struct TutorialLesson {
-	QString text;									//markdown
+	QString text;									//markdown, plus {key:ACTION} (e.g. {key:MOVE_TREE}) and {wip}, see renderText
 	ViewMode view = ViewMode::ANALYSIS;				//the window switches to it first
 	TutorialTarget target = TutorialTarget::NONE;
 	QRectF customArea;								//CUSTOM only: fractions of the window, (0, 0, 1, 1) is all of it
@@ -56,11 +56,13 @@ class TutorialOverlay : public QWidget {
 
 public:
 	using TargetLookup = std::function<QWidget*(TutorialTarget)>;
+	using KeyNameLookup = std::function<QString(KeyAction)>;
 
 	TutorialOverlay(QWidget& window, std::vector<TutorialLesson> lessons, TargetLookup lookup);
 
 	void start();	//from the first lesson; does nothing while running
 	bool isRunning() const;
+	void setKeyNames(KeyNameLookup lookup);	//the current key of an action, for {key:ACTION} in the lesson texts
 
 	//marker file next to the saved games: the tutorial starts on its own when it is missing or not exactly as written
 	static QString getMarkerPath();
@@ -87,9 +89,13 @@ private:
 	QRectF getTargetRect() const;	//in overlay coordinates, empty when nothing is highlighted
 	void placeBox(const QRectF& target);
 	void watch(QWidget* widget);
+	//the lesson's markdown as rich text: {key:ACTION} becomes the action's current key as a key cap (unknown actions stay
+	//as written, so typos show), {wip} an orange "under construction" tag
+	QString renderText(const QString& markdown) const;
 
 	std::vector<TutorialLesson> lessons;
 	TargetLookup lookup;
+	KeyNameLookup keyNames;
 	int current = -1;
 	bool running = false;
 

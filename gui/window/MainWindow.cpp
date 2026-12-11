@@ -123,6 +123,7 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 
 	//tutorial, over everything else, so it is created last
 	tutorial = new TutorialOverlay(*this, buildTutorialLessons(), [this](TutorialTarget target) { return getTutorialTarget(target); });
+	tutorial->setKeyNames([this](KeyAction action) { return KeyBindings::getKeyName(keyBindings->getKey(action)); });
 	connect(tutorial, &TutorialOverlay::lessonEntered, this, &MainWindow::enterTutorialLesson);
 	connect(tutorial, &TutorialOverlay::finished, this, &MainWindow::endTutorial);
 	connect(tutorialButton, &QToolButton::clicked, this, &MainWindow::startTutorial);
