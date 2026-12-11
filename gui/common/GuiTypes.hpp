@@ -91,7 +91,7 @@ constexpr int DEFAULT_CONTROL_DEPTH = 2;
 //how strongly the tint shows, in percent of a full overlay, in steps of CONTROL_TINT_STEP_PERCENT
 constexpr int MIN_CONTROL_TINT_PERCENT = 10;
 constexpr int CONTROL_TINT_STEP_PERCENT = 10;
-constexpr int DEFAULT_CONTROL_TINT_PERCENT = 80;
+constexpr int DEFAULT_CONTROL_TINT_PERCENT = 60;
 
 //own types so they can't be mixed up with Square and Move
 class Highlight {
