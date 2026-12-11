@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <QColor>
+#include <QImage>
 #include <QWidget>
 
 #include "DataTypes.hpp"
@@ -13,6 +14,7 @@
 
 class Doorman;
 class QPainter;
+class QVariantAnimation;
 
 class BoardWidget : public QWidget {
 	Q_OBJECT
@@ -40,17 +42,26 @@ public:
 	void setUserArrows(const std::vector<Arrow>& arrows);
 	void clearUserAnnotations();
 	const std::vector<Highlight>& getUserHighlights() const;
-	const std::vector<Arrow>& getUserArrows() const;
+	std::vector<Arrow> getUserArrows() const;	//the arrows, then the ghost moves
 
 	void setEngineHighlights(const std::vector<Highlight>& highlights);
 	void setEngineArrows(const std::vector<Arrow>& arrows);
 	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//pieces yet to come, pieces about to go
 	void clearEngineAnnotations();
 
-	//right-drags: an arrow, or the piece as a ghost on the target square with the original greyed out (both are the
-	//same user arrows underneath, only drawn differently)
-	void setGhostAnnotations(bool ghosts);
-	bool hasGhostAnnotations() const { return ghostAnnotations; }
+	//premoves: while it is not this side's turn, its pieces can still be moved; the move is kept (one at a time) and
+	//shown, takePremove() hands it out once the other side has moved, playPremove() then tries it like a user move
+	//nullopt: no premoves (the analysis, no game running), also drops a premove that is waiting
+	void setPremoveSide(std::optional<Color> side);
+	std::optional<Arrow> takePremove();
+	void playPremove(Arrow premove);	//needs the legal moves of its source square, a promotion asks for the piece
+
+	//a short pulse of an outline around a square, e.g. where the engine's piece is about to leave
+	void flashSquare(Square square, int durationMs);
+
+	//board control under the squares: a grayscale field (rank 8 at the top, mid grey = nobody's), blended into the
+	//square colours; it fades over when replaced. A null image takes the tint away
+	void setControlField(const QImage& field);
 
 	void setColor(ColorRole role, const QColor& color);
 	const QColor& getColor(ColorRole role) const;
@@ -101,6 +112,9 @@ private:
 	std::vector<Move> getLegalMovesBetween(Square source, Square destination) const;
 
 	void paintBoard(QPainter& painter) const;
+	void paintControlTint(QPainter& painter) const;
+	void paintCoordinates(QPainter& painter) const;
+	void paintFlash(QPainter& painter) const;
 	void paintSelections(QPainter& painter) const;
 	void paintPieces(QPainter& painter, Bitboard movedAway, Bitboard hidden) const;
 	void paintLegalMoves(QPainter& painter) const;
@@ -120,7 +134,9 @@ private:
 	void attemptMove(Square source, Square destination);
 	std::optional<Move> choosePromotion(std::vector<Move> candidates);
 	void toggleUserHighlight(Highlight highlight);
-	void toggleUserArrow(Arrow arrow);
+	void toggleUserArrow(Arrow arrow, bool ghost);
+	void emitUserAnnotations();
+	bool isPremoving() const;	//it is the premove side's opponent's turn: left-drags make premoves
 
 	std::array<QColor, COLOR_ROLE_COUNT> colors;
 	Position position{};
@@ -128,10 +144,10 @@ private:
 	std::optional<Move> lastMove;
 	Color orientation = WHITE;
 	bool interactive = true;
-	bool ghostAnnotations = false;
 
 	std::vector<Highlight> userHighlights;
-	std::vector<Arrow> userArrows;
+	std::vector<Arrow> userArrows;	//right-drags
+	std::vector<Arrow> userGhostMoves;	//shift + right-drags: the piece as a ghost on the target square
 	std::vector<Highlight> engineHighlights;
 	std::vector<Arrow> engineArrows;
 	std::vector<GhostPiece> engineGhosts;
@@ -143,6 +159,19 @@ private:
 	QPointF dragCursor;
 	Square annotationStartSquare = NO_SQUARE;
 	Square annotationCurrentSquare = NO_SQUARE;
+	bool annotationGhost = false;	//shift was held when the right button went down
+
+	std::optional<Color> premoveSide;
+	std::optional<Arrow> premove;
+
+	QVariantAnimation* flash = nullptr;
+	Square flashedSquare = NO_SQUARE;
+	qreal flashLevel = 0;	//0 invisible, 1 strongest
+
+	QImage controlField;
+	QImage previousControlField;	//faded out while controlField fades in
+	QVariantAnimation* controlFade = nullptr;
+	qreal controlFadeProgress = 1;
 };
 
 #endif

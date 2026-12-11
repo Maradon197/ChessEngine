@@ -56,6 +56,7 @@ public:
 	int getPlayQuiescenceDepth() const;	//plies of captures behind the horizon, 0 = off
 	int getAnalysisQuiescenceDepth() const;
 	bool isEngineArrowShown() const;	//analysis: the engine draws its best move
+	int getControlDepth() const;	//analysis: board control tint, plies down the best line, 0 = off
 
 	//saved games and the play view's game
 	GameLibrary& getGameLibrary() const;
@@ -71,6 +72,7 @@ signals:
 	void playSearchSettingsChanged();	//play view: limit or captures changed
 	void moveNowRequested();	//either view: the running search should answer now
 	void engineArrowShownChanged(bool shown);
+	void controlDepthChanged(int depth);
 	void searchLineChosen(NodeId origin, const std::vector<Move>& moves);	//clicked in the search window: play these from origin
 	void gameChosen(const QString& path);	//from the game list: load it into the analysis
 	void gameSaveRequested();	//analysis: store the moves up to the shown position

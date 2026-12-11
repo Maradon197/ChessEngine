@@ -62,7 +62,7 @@ struct ControlValues {
 };
 
 //placeholder: generate simple values for the eval square (piece value + weighted attacks)
-//blended along the engine's best line by showBestLineValues()
+//looked at further down the engine's best line by showBestLineValues()
 ControlValues computeControlValues(BoardState& board, LegalMoveGenerator& generator) {
 	constexpr float PIECE_VALUES[] = {2, 5, 6, 10, 18};
 	const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board
@@ -122,50 +122,45 @@ void showDemoValues(Doorman& doorman, BoardState& board, LegalMoveGenerator& gen
 	doorman.setSquareValues(control.values, control.balance);
 }
 
-//the board control map with the next plies of the engine's best line (quiescence captures included) mixed in, so a
-//piece that is about to be taken already fades out. Nothing is searched or evaluated for this: each position on the
+//the board control tint for the position controlDepth plies down the engine's best line (quiescence captures included),
+//softly blended with the positions right before and after it so it doesn't jump with every ply; a line shorter than
+//controlDepth (or CONTROL_TRACK_DEPTH) shows its end. Nothing is searched or evaluated for this: each position on the
 //line gets the same vector as the current one, the vectors are averaged with these weights, then drawn as usual
-//	PLY_WEIGHTS[k]		the position after k plies of the line, k = 0 is the one on the board
-//	QUIET_FACTOR		a later position counts this much less as long as no capture happened on the way there:
-//						quiet plans of the engine shouldn't repaint the board, exchanges should
+//	NEIGHBOUR_WEIGHT	the plies right before and after the chosen one, the chosen one counts 1
 //	UNSETTLED_FACTOR	a position whose next move on the line is a capture is mid-exchange and counts this much less,
 //						the position after the capture takes over
-//e.g. QxQ with the recapture coming: the current map only keeps ~25%, the queen's area turns to the recapturing side
-//e.g. a quiet line: the current map keeps ~75%
-void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnapshot>& snapshot, const LegalMoveGenerator& generator) {
-	constexpr std::array<float, 4> PLY_WEIGHTS = {1.0f, 0.55f, 0.3f, 0.2f};
-	constexpr float QUIET_FACTOR = 0.35f;
+void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnapshot>& snapshot, const LegalMoveGenerator& generator,
+	int controlDepth) {
+	constexpr float NEIGHBOUR_WEIGHT = 0.3f;
 	constexpr float UNSETTLED_FACTOR = 0.35f;
 
 	const SearchTreeModel model(snapshot, nullptr);
 	std::vector<Move> line;
 	for (const std::vector<int>* part : {&model.getBestLine(), &model.getQuiescenceTail()}) {
 		for (int node : *part) {
-			if (line.size() + 1 < PLY_WEIGHTS.size()) {
-				line.push_back(model.getNode(node).move);
-			}
+			line.push_back(model.getNode(node).move);
 		}
 	}
+	const std::size_t center = std::min(static_cast<std::size_t>(std::max(controlDepth, 0)), line.size());
+	const std::size_t first = center > 0 ? center - 1 : 0;
+	const std::size_t last = std::min(center + 1, line.size());
 
 	BoardState board = snapshot->root;
 	LegalMoveGenerator lineGenerator = generator;
 	ControlValues mixed;
 	float totalWeight = 0;
-	bool captured = false;	//a capture happened between the board and this position
-	for (std::size_t ply = 0; ply <= line.size(); ++ply) {
-		float weight = PLY_WEIGHTS[ply];
-		if (ply > 0 && !captured) weight *= QUIET_FACTOR;
-		if (ply < line.size() && moveBits::isCapture(line[ply])) weight *= UNSETTLED_FACTOR;
-
-		const ControlValues control = computeControlValues(board, lineGenerator);
-		for (std::size_t square = 0; square < control.values.size(); ++square) {
-			mixed.values[square] += weight * control.values[square];
+	for (std::size_t ply = 0; ply <= last; ++ply) {
+		if (ply >= first) {
+			float weight = ply == center ? 1.0f : NEIGHBOUR_WEIGHT;
+			if (ply < line.size() && moveBits::isCapture(line[ply])) weight *= UNSETTLED_FACTOR;
+			const ControlValues control = computeControlValues(board, lineGenerator);
+			for (std::size_t square = 0; square < control.values.size(); ++square) {
+				mixed.values[square] += weight * control.values[square];
+			}
+			mixed.balance += weight * control.balance;
+			totalWeight += weight;
 		}
-		mixed.balance += weight * control.balance;
-		totalWeight += weight;
-
-		if (ply < line.size()) {
-			captured = captured || moveBits::isCapture(line[ply]);
+		if (ply < line.size() && ply < last) {
 			board.makeMove(line[ply]);
 		}
 	}
@@ -360,6 +355,8 @@ int main(int argc, char* argv[]) {
 	bool replayingLine = false;	//a line from the search window is being played: no searches in between
 	std::vector<Move> playGameMoves;	//the play view's running game, brought back when the view is shown again
 	bool treeHoldsPlayGame = true;	//false once another game was loaded into the tree
+	bool engineMovePending = false;	//play view: the engine's move is found and flashes, it lands in a moment
+	std::shared_ptr<const SearchSnapshot> lineSnapshot;	//analysis: the latest search state, its best line tints the board
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
 	std::function<void()> updateExplanations;	//below: why the arrows' moves are good, while the engine's arrow is shown
 	ExplanationPick explanationPick;	//the principle row of the card whose meaning the board shows, move 0: none
@@ -375,6 +372,29 @@ int main(int argc, char* argv[]) {
 		legalMoves = legalMoveGenerator.generateLegalMovesForSquare(position, square, board);
 		doorman.setLegalMoves(legalMoves);
 	});
+
+	//premoves only in the play view's running game, for the user's side
+	const auto updatePremoveSide = [&] {
+		const bool playing = window.getViewMode() == ViewMode::PLAY && window.getPlayGameState() == PlayView::GameState::RUNNING
+			&& doorman.getGameStatus().result == GameResult::NONE;
+		doorman.setPremoveSide(playing ? std::optional<Color>(window.getPlayUserColor()) : std::nullopt);
+	};
+
+	//the board control tint: only in the analysis, and only if the slider isn't off
+	const auto updateControlTint = [&] {
+		doorman.setControlTintShown(window.getViewMode() == ViewMode::ANALYSIS && window.getControlDepth() > 0);
+	};
+	//the tint for the core's position: down the best line once a search of it has one, the position itself until then
+	const auto showControlValues = [&] {
+		if (window.getViewMode() != ViewMode::ANALYSIS || window.getControlDepth() <= 0) {
+			return;
+		}
+		if (lineSnapshot && lineSnapshot->tag == positionVersion) {
+			showBestLineValues(doorman, lineSnapshot, legalMoveGenerator, window.getControlDepth());
+		} else {
+			showDemoValues(doorman, board, legalMoveGenerator);
+		}
+	};
 
 	//rule-based game end of the core's current position
 	const auto updateGameStatus = [&] {
@@ -427,7 +447,22 @@ int main(int argc, char* argv[]) {
 			}
 			window.setCurrentGame(path);
 			window.showPlayGameOver(status);
+			updatePremoveSide();
 		}
+	};
+
+	//play view: the user's premove, once the engine's move has landed; tried like a user move (only a legal one is
+	//played, a promotion asks for the piece), dropped otherwise
+	const auto playPremove = [&] {
+		const std::optional<Arrow> premove = doorman.takePremove();
+		if (!premove || doorman.getGameStatus().result != GameResult::NONE
+			|| board.getPosition().side_to_move != window.getPlayUserColor()) {
+			return;
+		}
+		const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board
+		legalMoves = legalMoveGenerator.generateLegalMovesForSquare(position, premove->getSource(), board);
+		doorman.setLegalMoves(legalMoves);
+		doorman.playPremove(*premove);
 	};
 
 	//shows a whole game from the starting position: in a fresh tree, or following the moves already in the tree
@@ -636,17 +671,33 @@ int main(int argc, char* argv[]) {
 				searchAgain = false;
 				const bool current = version == positionVersion && purpose == getViewPurpose();
 				if (current && purpose == SearchPurpose::PLAY && result.bestMove != 0) {
-					applyMove(result.bestMove);	//unlocks the board again through the game status
+					//the piece about to move flashes first, so the user sees where the move came from even without sliding
+					//pieces; the move lands while the flash fades, then a premove of the user's follows right away
+					constexpr int FLASH_MS = 520;
+					constexpr int MOVE_AFTER_MS = 360;
+					engineMovePending = true;
+					doorman.flashSquare(moveBits::getSource(result.bestMove), FLASH_MS);
+					QTimer::singleShot(MOVE_AFTER_MS, &doorman, [&, version, move = result.bestMove] {
+						engineMovePending = false;
+						if (version != positionVersion || getViewPurpose() != SearchPurpose::PLAY) {
+							doorman.flashSquare(NO_SQUARE, 0);
+							requestSearch();	//the view or the game changed meanwhile: whatever it wants now
+							return;
+						}
+						applyMove(move);	//unlocks the board again through the game status
+						playPremove();
+					});
 					return;
 				}
 				if (current && purpose == SearchPurpose::ANALYSIS) {
 					showSearchScore(doorman, result.evaluation, board.getPosition().side_to_move);
 					scoreVersion = version;
 					showEngineArrow(result.bestMove);
-					//the board control map looks a few plies down the best line now
+					//the board control tint looks down the finished best line now
 					const std::shared_ptr<const SearchSnapshot> snapshot = searchRecorder.takeSnapshot(0);
 					if (snapshot && snapshot->finished && snapshot->tag == version) {
-						showBestLineValues(doorman, snapshot, legalMoveGenerator);
+						lineSnapshot = snapshot;
+						showControlValues();
 					}
 				}
 				//outdated (position or view changed meanwhile), no move at all, or an analysis
@@ -666,6 +717,9 @@ int main(int argc, char* argv[]) {
 		}
 		const bool over = doorman.getGameStatus().result != GameResult::NONE;
 		const SearchPurpose purpose = getViewPurpose();
+		if (purpose == SearchPurpose::PLAY && engineMovePending) {
+			return;	//the engine's move is about to land, the board asks again after it
+		}
 		if (purpose == SearchPurpose::PLAY) {
 			if (over || window.getPlayGameState() != PlayView::GameState::RUNNING
 				|| board.getPosition().side_to_move == window.getPlayUserColor()) {
@@ -699,6 +753,8 @@ int main(int argc, char* argv[]) {
 				showEngineArrow(snapshot->bestMoveSoFar);
 				showSearchScore(doorman, snapshot->bestScoreSoFar, snapshot->root.getPosition().side_to_move);
 				scoreVersion = positionVersion;
+				lineSnapshot = snapshot;	//the tint follows the line while the engine deepens it
+				showControlValues();
 			}
 		}
 		searchRecorder.requestSnapshot();	//picked up at the next tick
@@ -709,6 +765,13 @@ int main(int argc, char* argv[]) {
 	QObject::connect(&doorman, &Doorman::engineMoveRequested, &doorman, [&](const Position&) {
 		requestSearch();
 	});
+
+	//analysis: the board control slider moved
+	QObject::connect(&window, &MainWindow::controlDepthChanged, &doorman, [&](int) {
+		updateControlTint();
+		showControlValues();
+	});
+	updateControlTint();
 
 	//analysis: arrows drawn or deleted change which moves are searched
 	QObject::connect(&doorman, &Doorman::userAnnotationsChanged, &doorman, [&](const std::vector<Highlight>&, const std::vector<Arrow>&) {
@@ -766,6 +829,9 @@ int main(int argc, char* argv[]) {
 		explanationPick = {};
 		doorman.clearExplanationPick();
 		updateExplanations();
+		updatePremoveSide();
+		updateControlTint();
+		showControlValues();
 		if (mode == ViewMode::ANALYSIS) {
 			doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);	//a play search may still run
 		} else if (window.getPlayGameState() == PlayView::GameState::RUNNING
@@ -788,8 +854,10 @@ int main(int argc, char* argv[]) {
 		treeHoldsPlayGame = true;
 		window.setCurrentGame({});
 		doorman.setBoardOrientation(userColor);
+		doorman.setPremoveSide(std::nullopt);	//drops a premove of the old game
 		showGame({}, true);	//asks the engine right away when it plays white
 		doorman.setBoardInteractive(userColor == WHITE);
+		updatePremoveSide();
 	});
 
 	//from the game list: the game goes into the analysis, at its last position

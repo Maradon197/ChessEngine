@@ -10,7 +10,8 @@
 #include "PrincipleRegistry.hpp"
 #include "BoardWidget.hpp"
 #include "EvalCriteriaWidget.hpp"
-#include "EvalSquareWidget.hpp"
+#include "ControlField.hpp"
+#include "EvalScoreWidget.hpp"
 #include "MoveExplanationWidget.hpp"
 #include "MoveTreeOverlay.hpp"
 #include "PlayView.hpp"
@@ -97,7 +98,6 @@ void Doorman::clearLastMove() {
 void Doorman::setBoardOrientation(Color bottomColor) {
 	runInGuiThread([this, bottomColor] {
 		if (board) board->setOrientation(bottomColor);
-		if (evalSquare) evalSquare->setOrientation(bottomColor);
 	});
 }
 
@@ -146,16 +146,32 @@ void Doorman::clearEngineAnnotations() {
 	runInGuiThread([this] { if (board) board->clearEngineAnnotations(); });
 }
 
+void Doorman::setPremoveSide(std::optional<Color> side) {
+	if (board) board->setPremoveSide(side);
+}
+
+std::optional<Arrow> Doorman::takePremove() {
+	return board ? board->takePremove() : std::nullopt;
+}
+
+void Doorman::playPremove(Arrow premove) {
+	if (board) board->playPremove(premove);
+}
+
+void Doorman::flashSquare(Square square, int durationMs) {
+	if (board) board->flashSquare(square, durationMs);
+}
+
 void Doorman::setOverallCentipawns(int centipawns) {
-	runInGuiThread([this, centipawns] { if (evalSquare) evalSquare->setOverallCentipawns(centipawns); });
+	runInGuiThread([this, centipawns] { if (evalScore) evalScore->setOverallCentipawns(centipawns); });
 }
 
 void Doorman::setOverallMate(int movesToMate) {
-	runInGuiThread([this, movesToMate] { if (evalSquare) evalSquare->setOverallMate(movesToMate); });
+	runInGuiThread([this, movesToMate] { if (evalScore) evalScore->setOverallMate(movesToMate); });
 }
 
 void Doorman::clearOverallEval() {
-	runInGuiThread([this] { if (evalSquare) evalSquare->clearOverall(); });
+	runInGuiThread([this] { if (evalScore) evalScore->clearOverall(); });
 }
 
 void Doorman::setGameStatus(GameStatus status) {
@@ -168,9 +184,9 @@ void Doorman::setGameStatus(GameStatus status) {
 	const bool isOver = status.result != GameResult::NONE;
 	runInGuiThread([this, status, wasOver, isOver] {
 		if (board) board->setInteractive(!isOver);
-		if (!evalSquare) return;	//the overall score sits under the board control map
-		if (status.reason == GameEndingReason::CHECKMATE) evalSquare->setOverallMate(0);
-		else if (wasOver) evalSquare->clearOverall();	//e.g. stepped back in the tree from a finished game
+		if (!evalScore) return;
+		if (status.reason == GameEndingReason::CHECKMATE) evalScore->setOverallMate(0);
+		else if (wasOver) evalScore->clearOverall();	//e.g. stepped back in the tree from a finished game
 	});
 }
 
@@ -188,7 +204,19 @@ void Doorman::clearCriteria() {
 }
 
 void Doorman::setSquareValues(const SquareValues& values, float balance) {
-	runInGuiThread([this, values, balance] { if (evalSquare) evalSquare->setValues(values, balance); });
+	runInGuiThread([this, values, balance] {
+		controlValues = values;
+		controlBalance = balance;
+		if (board && controlTintShown) board->setControlField(controlField::build(values, balance));
+	});
+}
+
+void Doorman::setControlTintShown(bool shown) {
+	runInGuiThread([this, shown] {
+		if (controlTintShown == shown) return;
+		controlTintShown = shown;
+		if (board) board->setControlField(shown ? controlField::build(controlValues, controlBalance) : QImage());
+	});
 }
 
 void Doorman::setMoveExplanations(const std::vector<MoveExplanation>& explanations) {
@@ -382,15 +410,9 @@ std::vector<Principle> Doorman::getPrinciples() const {
 	return principles;
 }
 
-void Doorman::setGhostAnnotations(bool ghosts) {
-	ghostAnnotations = ghosts;
-	if (board) board->setGhostAnnotations(ghosts);
-}
-
 void Doorman::attach(BoardWidget& boardWidget) {
 	board = &boardWidget;
 	applyColors();
-	boardWidget.setGhostAnnotations(ghostAnnotations);
 	connect(&boardWidget, &BoardWidget::moveAttempted, this, &Doorman::moveAttempted);
 	connect(&boardWidget, &BoardWidget::squareSelected, this, &Doorman::squareSelected);
 	connect(&boardWidget, &BoardWidget::selectionCleared, this, &Doorman::selectionCleared);
@@ -414,9 +436,8 @@ void Doorman::attach(MoveTreeOverlay& moveTreeOverlay) {
 	});
 }
 
-void Doorman::attach(EvalSquareWidget& evalSquareWidget) {
-	evalSquare = &evalSquareWidget;
-	if (board) evalSquareWidget.setOrientation(board->getOrientation());
+void Doorman::attach(EvalScoreWidget& evalScoreWidget) {
+	evalScore = &evalScoreWidget;
 	applyColors();
 }
 
@@ -488,7 +509,7 @@ void Doorman::applyColors() {
 		const QColor color = QColor::fromRgba(getColor(role));
 		switch (role) {
 			case ColorRole::EVAL_PANEL:
-				if (evalSquare) evalSquare->setPanelColor(color);
+				if (evalScore) evalScore->setPanelColor(color);
 				if (evalCriteria) evalCriteria->setPanelColor(color);
 				if (moveExplanation) moveExplanation->setPanelColor(color);
 				break;

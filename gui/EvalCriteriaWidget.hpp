@@ -12,7 +12,7 @@ class Card;
 class CriterionBar;
 class Doorman;
 
-//one three-step track per criterion; the overall score sits under the board control map (EvalSquareWidget)
+//one three-step track per criterion; the overall score has its own card (EvalScoreWidget)
 class EvalCriteriaWidget : public QWidget {
 	Q_OBJECT
 

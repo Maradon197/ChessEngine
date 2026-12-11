@@ -28,7 +28,6 @@
 namespace {
 
 const char* const THEME_MODE_KEY = "appearance/themeMode";
-const char* const GHOST_ANNOTATIONS_KEY = "board/ghostAnnotations";
 
 QString getColorKey(ColorRole role) {
 	return QString("appearance/colors/%1").arg(static_cast<int>(role));
@@ -44,6 +43,7 @@ QString getRoleName(ColorRole role) {
 		case ColorRole::USER_HIGHLIGHT: return QObject::tr("My highlights");
 		case ColorRole::USER_ARROW: return QObject::tr("My arrows");
 		case ColorRole::USER_GHOST: return QObject::tr("My ghost pieces");
+		case ColorRole::PREMOVE: return QObject::tr("Premove");
 		case ColorRole::ENGINE_HIGHLIGHT: return QObject::tr("Engine highlights");
 		case ColorRole::ENGINE_ARROW: return QObject::tr("Engine arrows");
 		case ColorRole::EVAL_PANEL: return QObject::tr("Evaluation panel");
@@ -130,7 +130,7 @@ ToolBarWidget::ToolBarWidget(Doorman& doorman, KeyBindings& keyBindings, QWidget
 	auto* colorMenu = new QMenu(colorButton);
 	//menu order: the ghosts next to the arrows (the enum keeps them last, the saved colors go by index)
 	constexpr std::array<ColorRole, COLOR_ROLE_COUNT> menuOrder = {
-		ColorRole::LIGHT_SQUARE, ColorRole::DARK_SQUARE, ColorRole::LAST_MOVE, ColorRole::SELECTION, ColorRole::LEGAL_MOVE,
+		ColorRole::LIGHT_SQUARE, ColorRole::DARK_SQUARE, ColorRole::LAST_MOVE, ColorRole::PREMOVE, ColorRole::SELECTION, ColorRole::LEGAL_MOVE,
 		ColorRole::USER_HIGHLIGHT, ColorRole::USER_ARROW, ColorRole::USER_GHOST, ColorRole::ENGINE_HIGHLIGHT,
 		ColorRole::ENGINE_ARROW, ColorRole::EVAL_PANEL, ColorRole::MOVES_PANEL, ColorRole::PRINCIPLES_PANEL};
 	for (const ColorRole role : menuOrder) {
@@ -145,25 +145,6 @@ ToolBarWidget::ToolBarWidget(Doorman& doorman, KeyBindings& keyBindings, QWidget
 	connect(colorMenu->addAction(tr("Reset to defaults")), &QAction::triggered, this, &ToolBarWidget::resetColors);
 	colorButton->setMenu(colorMenu);
 	addWidget(colorButton);
-
-	//how right-drags on the board are drawn (both views)
-	auto* boardButton = new QToolButton(this);
-	boardButton->setText(tr("Board"));
-	boardButton->setPopupMode(QToolButton::InstantPopup);
-	auto* boardMenu = new QMenu(boardButton);
-	boardMenu->setToolTipsVisible(true);
-	QAction* ghostAction = boardMenu->addAction(tr("Right-drag shows ghost pieces instead of arrows"));
-	ghostAction->setCheckable(true);
-	ghostAction->setToolTip(tr("Dragging with the right mouse button puts a see-through copy of the piece on the target "
-		"square and greys out the original, instead of drawing an arrow. Drags from empty squares stay arrows."));
-	ghostAction->setChecked(QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).value(GHOST_ANNOTATIONS_KEY, false).toBool());
-	this->doorman.setGhostAnnotations(ghostAction->isChecked());
-	connect(ghostAction, &QAction::toggled, this, [this](bool ghosts) {
-		QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).setValue(GHOST_ANNOTATIONS_KEY, ghosts);
-		this->doorman.setGhostAnnotations(ghosts);
-	});
-	boardButton->setMenu(boardMenu);
-	addWidget(boardButton);
 
 	addSeparator();
 	auto* keyButton = new QToolButton(this);

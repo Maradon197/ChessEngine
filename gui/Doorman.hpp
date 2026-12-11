@@ -18,7 +18,7 @@
 
 class BoardWidget;
 class MoveTreeOverlay;
-class EvalSquareWidget;
+class EvalScoreWidget;
 class EvalCriteriaWidget;
 class MoveExplanationWidget;
 class PlayView;
@@ -49,6 +49,11 @@ public:
 	void setEngineArrows(const std::vector<Arrow>& arrows);
 	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//cleared with the other engine annotations
 	void clearEngineAnnotations();
+	//premoves, GUI thread only: see BoardWidget; nullopt = no premoves
+	void setPremoveSide(std::optional<Color> side);
+	std::optional<Arrow> takePremove();
+	void playPremove(Arrow premove);	//set the legal moves of its source square first
+	void flashSquare(Square square, int durationMs);	//a short outline pulse, e.g. the engine's piece about to move
 
 	//evaluation
 	void setOverallCentipawns(int centipawns);	//white's perspective
@@ -57,7 +62,8 @@ public:
 	void setGameStatus(GameStatus status);	//a finished game locks the board, checkmate shows in the overall card
 	void setCriterion(EvalCriterion criterion, int value);
 	void clearCriteria();
-	void setSquareValues(const SquareValues& values, float balance = 0);	//board control map, positive: good for white; balance tilts the whole map
+	void setSquareValues(const SquareValues& values, float balance = 0);	//board control tint, positive: good for white; balance tilts the whole map
+	void setControlTintShown(bool shown);	//the tint on the board, off: the squares as they are
 	void setMoveExplanations(const std::vector<MoveExplanation>& explanations);	//why the arrows' moves are good, in the analysis sidebar
 	void clearMoveExplanations();
 	void clearExplanationPick();	//the card's picked principle row goes back to normal
@@ -80,7 +86,6 @@ public:
 	void setThemeMode(ThemeMode mode);
 	void setColor(ColorRole role, ColorValue color);
 	void resetColors();
-	void setGhostAnnotations(bool ghosts);	//right-drags show the moved piece as a ghost instead of an arrow (GUI thread)
 
 	//queries
 	std::vector<Move> getMovesToTreeNode(NodeId id) const;	//GUI thread only
@@ -96,7 +101,7 @@ public:
 	//called by the widgets in their constructors
 	void attach(BoardWidget& boardWidget);
 	void attach(MoveTreeOverlay& moveTreeOverlay);
-	void attach(EvalSquareWidget& evalSquareWidget);
+	void attach(EvalScoreWidget& evalScoreWidget);
 	void attach(EvalCriteriaWidget& evalCriteriaWidget);
 	void attach(MoveExplanationWidget& moveExplanationWidget);
 	void attach(PrincipleDrawer& principleDrawerWidget);
@@ -123,9 +128,8 @@ private:
 	void applyColors();
 
 	QPointer<BoardWidget> board;
-	bool ghostAnnotations = false;	//kept for a board attached later
 	QPointer<MoveTreeOverlay> moveTree;
-	QPointer<EvalSquareWidget> evalSquare;
+	QPointer<EvalScoreWidget> evalScore;
 	QPointer<EvalCriteriaWidget> evalCriteria;
 	QPointer<MoveExplanationWidget> moveExplanation;
 	QPointer<PrincipleDrawer> principleDrawer;
@@ -138,6 +142,9 @@ private:
 	GameStatus gameStatus{};
 	std::vector<Highlight> userHighlights;
 	std::vector<Arrow> userArrows;
+	SquareValues controlValues{};	//GUI thread: the latest board control values, shown when the tint is on
+	float controlBalance = 0;
+	bool controlTintShown = false;
 	ThemeMode themeMode = ThemeMode::SYSTEM;
 	bool darkTheme = false;
 	std::array<std::optional<ColorValue>, COLOR_ROLE_COUNT> customColors;

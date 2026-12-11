@@ -9,6 +9,7 @@ class Doorman;
 class KeyBindings;
 class QCheckBox;
 class QLabel;
+class QSlider;
 class SearchRecorder;
 class SearchSettingsWidget;
 class SearchStatusLine;
@@ -28,6 +29,7 @@ public:
 	EngineSearchLimit getSearchLimit() const;	//how deep or how long the engine analyses every position
 	int getQuiescenceDepth() const;	//plies of captures behind that, 0 = off
 	bool isEngineArrowShown() const;	//the engine draws its best move
+	int getControlDepth() const;	//board control tint: plies down the best line, 0 = off, CONTROL_TRACK_DEPTH = to its end
 
 	void setSearchRecorder(SearchRecorder& recorder);
 	void setSearchStatusShown(bool shown);	//the small search status, while the search window is closed
@@ -37,6 +39,7 @@ signals:
 	void searchLimitChanged(const EngineSearchLimit& limit);
 	void quiescenceDepthChanged(int depth);
 	void engineArrowShownChanged(bool shown);
+	void controlDepthChanged(int depth);
 	void moveNowRequested();	//stop analysing, show the best move found so far
 
 protected:
@@ -48,6 +51,9 @@ private:
 	QScrollArea* content = nullptr;
 	SearchSettingsWidget* searchSettings = nullptr;
 	QCheckBox* engineArrow = nullptr;
+	QSlider* controlSlider = nullptr;
+	QLabel* controlValue = nullptr;
+	int controlDepth = DEFAULT_CONTROL_DEPTH;
 	SearchStatusLine* searchStatus = nullptr;
 	QVariantAnimation* slide = nullptr;
 	qreal progress = 1;

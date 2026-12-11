@@ -115,6 +115,7 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	connect(playView, &PlayView::searchSettingsChanged, this, &MainWindow::playSearchSettingsChanged);
 	connect(playView, &PlayView::moveNowRequested, this, &MainWindow::moveNowRequested);
 	connect(sidebar, &AnalysisSidebar::engineArrowShownChanged, this, &MainWindow::engineArrowShownChanged);
+	connect(sidebar, &AnalysisSidebar::controlDepthChanged, this, &MainWindow::controlDepthChanged);
 	connect(searchWindow, &SearchWindow::shownChanged, sidebar, [this](bool shown) {
 		sidebar->setSearchStatusShown(!shown);
 		playView->setSearchStatusShown(!shown);
@@ -188,6 +189,10 @@ int MainWindow::getPlayQuiescenceDepth() const {
 
 int MainWindow::getAnalysisQuiescenceDepth() const {
 	return sidebar->getQuiescenceDepth();
+}
+
+int MainWindow::getControlDepth() const {
+	return sidebar->getControlDepth();
 }
 
 bool MainWindow::isEngineArrowShown() const {

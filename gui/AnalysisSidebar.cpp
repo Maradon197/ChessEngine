@@ -7,12 +7,14 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QScrollArea>
+#include <QSignalBlocker>
+#include <QSlider>
 #include <QSettings>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 
 #include "EvalCriteriaWidget.hpp"
-#include "EvalSquareWidget.hpp"
+#include "EvalScoreWidget.hpp"
 #include "MoveExplanationWidget.hpp"
 #include "SearchSettingsWidget.hpp"
 #include "SearchStatusLine.hpp"
@@ -25,6 +27,15 @@ constexpr int GAP_TO_BOARD = 12;
 constexpr int SLIDE_DURATION = 240;
 const char* const SHOWN_KEY = "layout/analysisSidebarShown";
 const char* const ARROW_KEY = "engine/showArrow";
+const char* const CONTROL_KEY = "analysis/controlDepth";
+
+int controlDepthToSlider(int depth) {
+	return depth >= CONTROL_TRACK_DEPTH ? MAX_CONTROL_DEPTH + 1 : std::clamp(depth, 0, MAX_CONTROL_DEPTH);
+}
+
+int sliderToControlDepth(int position) {
+	return position > MAX_CONTROL_DEPTH ? CONTROL_TRACK_DEPTH : position;
+}
 
 } // !namespace
 
@@ -72,10 +83,58 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	depthLayout->addSpacing(2);
 	depthLayout->addWidget(searchStatus);
 
-	//board control first with the overall score under it, then why, the engine settings, and at the bottom why the
-	//arrow's move: it changes size while the engine searches, down there it doesn't push anything else around
-	layout->addWidget(new EvalSquareWidget(doorman, column));
+	//board control: the tint on the board, from a position further down the engine's best line
+	auto* controlSettings = new QWidget(column);
+	auto* controlLayout = new QVBoxLayout(controlSettings);
+	controlLayout->setContentsMargins(0, 0, 0, 0);
+	controlLayout->setSpacing(4);
+	const QString controlTip = tr("Tints the board by who controls which area: brighter belongs to white, darker to black. "
+		"The slider picks how many half-moves down the engine's best line the board is looked at, so you see where the "
+		"line is heading. Off leaves the board as it is; at the right end it follows the line as far as the engine has looked.");
+	auto* controlRow = new QHBoxLayout;
+	auto* controlCaption = new QLabel(tr("Board control"), controlSettings);
+	QFont captionFont = controlCaption->font();
+	captionFont.setBold(true);
+	controlCaption->setFont(captionFont);
+	controlValue = new QLabel(controlSettings);
+	controlRow->addWidget(controlCaption);
+	controlRow->addStretch(1);
+	controlRow->addWidget(controlValue);
+	controlLayout->addLayout(controlRow);
+	controlSlider = new QSlider(Qt::Horizontal, controlSettings);
+	controlSlider->setRange(0, MAX_CONTROL_DEPTH + 1);
+	controlSlider->setPageStep(1);
+	controlSlider->setTickPosition(QSlider::TicksBelow);
+	controlSlider->setTickInterval(1);
+	controlSlider->setFocusPolicy(Qt::NoFocus);	//the arrow keys stay with the key bindings
+	controlSlider->setCursor(Qt::PointingHandCursor);
+	for (QWidget* widget : std::initializer_list<QWidget*>{controlSlider, controlCaption, controlValue}) {
+		widget->setToolTip(controlTip);
+	}
+	controlLayout->addWidget(controlSlider);
+	controlDepth = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).value(CONTROL_KEY, DEFAULT_CONTROL_DEPTH).toInt();
+	{
+		const QSignalBlocker blocker(controlSlider);
+		controlSlider->setValue(controlDepthToSlider(controlDepth));
+	}
+	const auto updateControlLabel = [this] {
+		controlValue->setText(controlDepth == 0 ? tr("Off")
+			: controlDepth >= CONTROL_TRACK_DEPTH ? tr("Track current depth")
+			: controlDepth == 1 ? tr("1 ply ahead") : tr("%1 plies ahead").arg(controlDepth));
+	};
+	updateControlLabel();
+	connect(controlSlider, &QSlider::valueChanged, this, [this, updateControlLabel](int position) {
+		controlDepth = sliderToControlDepth(position);
+		QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).setValue(CONTROL_KEY, controlDepth);
+		updateControlLabel();
+		emit controlDepthChanged(controlDepth);
+	});
+
+	//the score first, then why, the board tint, the engine settings, and at the bottom why the arrow's move:
+	//it changes size while the engine searches, down there it doesn't push anything else around
+	layout->addWidget(new EvalScoreWidget(doorman, column));
 	layout->addWidget(new EvalCriteriaWidget(doorman, column));
+	layout->addWidget(controlSettings);
 	layout->addWidget(depthSettings);
 	layout->addWidget(new MoveExplanationWidget(doorman, column));
 	layout->addStretch(1);
@@ -134,6 +193,10 @@ EngineSearchLimit AnalysisSidebar::getSearchLimit() const {
 
 int AnalysisSidebar::getQuiescenceDepth() const {
 	return searchSettings->getQuiescenceDepth();
+}
+
+int AnalysisSidebar::getControlDepth() const {
+	return controlDepth;
 }
 
 bool AnalysisSidebar::isEngineArrowShown() const {

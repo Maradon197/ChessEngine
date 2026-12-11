@@ -88,7 +88,7 @@ PlayView::PlayView(Doorman& doorman, KeyBindings& keyBindings, QWidget* parent)
 	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &PlayView::searchSettingsChanged);
 	connect(searchSettings, &SearchSettingsWidget::moveNowRequested, this, &PlayView::moveNowRequested);
 	settingsLayout->addWidget(searchSettings);
-	searchStatus = new SearchStatusLine(engineSettings, true);	//only the depth while playing
+	searchStatus = new SearchStatusLine(engineSettings);
 	settingsLayout->addSpacing(6);
 	settingsLayout->addWidget(searchStatus);
 

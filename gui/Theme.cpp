@@ -70,6 +70,7 @@ ColorValue theme::getDefaultColor(ColorRole role, bool dark) {
 		case ColorRole::USER_HIGHLIGHT: return qRgba(235, 97, 80, 170);
 		case ColorRole::USER_ARROW: return qRgba(255, 170, 0, 150);
 		case ColorRole::USER_GHOST: return qRgba(70, 150, 255, 220);
+		case ColorRole::PREMOVE: return qRgba(120, 90, 200, 120);
 		case ColorRole::ENGINE_HIGHLIGHT: return qRgba(60, 130, 230, 140);
 		case ColorRole::ENGINE_ARROW: return qRgba(40, 110, 220, 140);
 		case ColorRole::EVAL_PANEL: return dark ? qRgba(25, 29, 37, 255) : qRgba(228, 235, 246, 255);

@@ -15,7 +15,8 @@ qt_add_library(ChessGui STATIC
     SearchStatusLine.hpp    SearchStatusLine.cpp
     SearchSettingsWidget.hpp SearchSettingsWidget.cpp
     PrincipleDrawer.hpp     PrincipleDrawer.cpp
-    EvalSquareWidget.hpp    EvalSquareWidget.cpp
+    ControlField.hpp        ControlField.cpp
+    EvalScoreWidget.hpp     EvalScoreWidget.cpp
     EvalCriteriaWidget.hpp  EvalCriteriaWidget.cpp
     MoveExplanationWidget.hpp MoveExplanationWidget.cpp
     AnalysisSidebar.hpp     AnalysisSidebar.cpp

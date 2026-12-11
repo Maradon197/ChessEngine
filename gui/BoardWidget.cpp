@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <numbers>
 
 #include <QAction>
 #include <QCursor>
@@ -13,6 +14,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPainterPathStroker>
+#include <QVariantAnimation>
 
 #include "MoveBits.hpp"
 
@@ -39,6 +41,30 @@ constexpr qreal MATERIAL_STRIP = 0.42;	//height of the captured-pieces strips ab
 constexpr qreal MATERIAL_ICON = 0.58;	//captured piece height in the strip
 constexpr std::array<int, 6> START_COUNTS = {8, 2, 2, 2, 1, 1};
 constexpr std::array<int, 6> MATERIAL_VALUES = {1, 3, 3, 5, 9, 0};
+//board control tint: the field is laid over the squares in overlay mode, mid grey leaves a square as it is, white
+//lightens it, black darkens it; the strength is how far it goes (0 nothing, 1 full overlay)
+constexpr qreal CONTROL_TINT_STRENGTH = 0.6;
+constexpr int CONTROL_FADE_DURATION = 500;
+constexpr int FLASH_ALPHA = 200;	//the flash outline at its strongest, in the engine arrow colour
+constexpr qreal FLASH_WIDTH = 0.07;	//of a square
+
+//the two fields mixed per pixel, both the same size and format
+QImage mixFields(const QImage& from, const QImage& to, qreal progress) {
+	if (from.isNull() || from.size() != to.size() || from.format() != to.format()) {
+		return to;
+	}
+	QImage mixed(to.size(), to.format());
+	const int weight = static_cast<int>(std::lround(std::clamp(progress, 0.0, 1.0) * 256));
+	for (int y = 0; y < to.height(); ++y) {
+		const uchar* a = from.constScanLine(y);
+		const uchar* b = to.constScanLine(y);
+		uchar* out = mixed.scanLine(y);
+		for (qsizetype x = 0; x < to.bytesPerLine(); ++x) {
+			out[x] = static_cast<uchar>((a[x] * (256 - weight) + b[x] * weight) >> 8);
+		}
+	}
+	return mixed;
+}
 
 struct PieceShapes {
 	std::array<QPainterPath, 6> solid;
@@ -100,6 +126,29 @@ BoardWidget::BoardWidget(Doorman& doorman, QWidget* parent)
 	setMinimumSize(320, 320);
 	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	position.ep_square = NO_SQUARE;
+
+	flash = new QVariantAnimation(this);
+	flash->setStartValue(0.0);
+	flash->setEndValue(1.0);
+	connect(flash, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+		flashLevel = std::sin(value.toReal() * std::numbers::pi);	//up and down again
+		update();
+	});
+	connect(flash, &QVariantAnimation::finished, this, [this] {
+		flashLevel = 0;
+		flashedSquare = NO_SQUARE;
+		update();
+	});
+
+	controlFade = new QVariantAnimation(this);
+	controlFade->setStartValue(0.0);
+	controlFade->setEndValue(1.0);
+	controlFade->setDuration(CONTROL_FADE_DURATION);
+	controlFade->setEasingCurve(QEasingCurve::InOutQuad);
+	connect(controlFade, &QVariantAnimation::valueChanged, this, [this](const QVariant& value) {
+		controlFadeProgress = value.toReal();
+		update();
+	});
 	doorman.attach(*this);
 }
 
@@ -195,7 +244,7 @@ Color BoardWidget::getOrientation() const {
 
 void BoardWidget::setInteractive(bool newInteractive) {
 	interactive = newInteractive;
-	if (!interactive) {
+	if (!interactive && !isPremoving()) {
 		endInteraction(false);
 	}
 }
@@ -217,6 +266,7 @@ void BoardWidget::setUserArrows(const std::vector<Arrow>& arrows) {
 void BoardWidget::clearUserAnnotations() {
 	userHighlights.clear();
 	userArrows.clear();
+	userGhostMoves.clear();
 	update();
 }
 
@@ -224,8 +274,10 @@ const std::vector<Highlight>& BoardWidget::getUserHighlights() const {
 	return userHighlights;
 }
 
-const std::vector<Arrow>& BoardWidget::getUserArrows() const {
-	return userArrows;
+std::vector<Arrow> BoardWidget::getUserArrows() const {
+	std::vector<Arrow> arrows = userArrows;
+	arrows.insert(arrows.end(), userGhostMoves.begin(), userGhostMoves.end());
+	return arrows;
 }
 
 void BoardWidget::setEngineHighlights(const std::vector<Highlight>& highlights) {
@@ -255,8 +307,63 @@ void BoardWidget::clearEngineAnnotations() {
 	update();
 }
 
-void BoardWidget::setGhostAnnotations(bool ghosts) {
-	ghostAnnotations = ghosts;
+void BoardWidget::setPremoveSide(std::optional<Color> side) {
+	if (premoveSide != side) {
+		premove.reset();
+		if (isPremoving()) {
+			endInteraction(false);
+		}
+	}
+	premoveSide = side;
+	update();
+}
+
+std::optional<Arrow> BoardWidget::takePremove() {
+	const std::optional<Arrow> taken = premove;
+	premove.reset();
+	update();
+	return taken;
+}
+
+void BoardWidget::playPremove(Arrow move) {
+	if (isPremoving() || !interactive) {
+		return;	//still not this side's turn, or the game is over
+	}
+	endInteraction(false);
+	attemptMove(move.getSource(), move.getDestination());
+}
+
+void BoardWidget::flashSquare(Square square, int durationMs) {
+	flash->stop();
+	flashedSquare = square;
+	flashLevel = 0;
+	if (!isValidSquare(square) || durationMs <= 0) {
+		flashedSquare = NO_SQUARE;
+		update();
+		return;
+	}
+	flash->setDuration(durationMs);
+	flash->start();
+}
+
+void BoardWidget::setControlField(const QImage& field) {
+	//whatever is on screen right now fades out
+	previousControlField = controlFade->state() == QAbstractAnimation::Running
+		? mixFields(previousControlField, controlField, controlFadeProgress) : controlField;
+	if (previousControlField.isNull() && !field.isNull()) {
+		previousControlField = QImage(field.size(), field.format());	//from no tint: from mid grey
+		previousControlField.fill(128);
+	} else if (field.isNull() && !previousControlField.isNull()) {
+		controlFade->stop();
+		controlField = QImage();
+		previousControlField = QImage();
+		update();
+		return;
+	}
+	controlField = field.convertToFormat(QImage::Format_Grayscale8);
+	controlFade->stop();
+	controlFadeProgress = 0;
+	controlFade->start();
 	update();
 }
 
@@ -357,10 +464,13 @@ void BoardWidget::paintEvent(QPaintEvent* event) {
 	const UserGhostLayout ghostLayout = getUserGhostLayout();
 
 	paintBoard(painter);
+	paintControlTint(painter);
+	paintCoordinates(painter);
 	paintSelections(painter);
 	paintPieces(painter, ghostLayout.faded, ghostLayout.hidden);
 	paintGhosts(painter, ghostLayout);
 	paintLegalMoves(painter);
+	paintFlash(painter);
 	paintArrows(painter, ghostLayout);
 	paintDraggedPiece(painter);
 	paintMaterial(painter);
@@ -371,11 +481,7 @@ BoardWidget::UserGhostLayout BoardWidget::getUserGhostLayout() const {
 	UserGhostLayout layout;
 	const bool previewing = isValidSquare(annotationStartSquare) && isValidSquare(annotationCurrentSquare)
 		&& annotationStartSquare != annotationCurrentSquare;
-	if (!ghostAnnotations) {
-		layout.arrows = userArrows;
-		layout.previewIsArrow = previewing;
-		return layout;
-	}
+	layout.arrows = userArrows;
 
 	struct Occupant {
 		bool present = false;
@@ -417,15 +523,16 @@ BoardWidget::UserGhostLayout BoardWidget::getUserGhostLayout() const {
 		return true;
 	};
 
-	for (const Arrow& arrow : userArrows) {
+	for (const Arrow& arrow : userGhostMoves) {
 		if (!play(arrow.getSource(), arrow.getDestination(), false)) {
 			layout.arrows.push_back(arrow);
 		}
 	}
-	//the drag in progress, unless it lands on an existing arrow: letting go there removes it
+	//the drag in progress, unless it lands on an existing one of its kind: letting go there removes it
 	const Arrow preview(annotationStartSquare, annotationCurrentSquare);
-	if (previewing && std::find(userArrows.begin(), userArrows.end(), preview) == userArrows.end()) {
-		layout.previewIsArrow = !play(annotationStartSquare, annotationCurrentSquare, true);
+	const std::vector<Arrow>& sameKind = annotationGhost ? userGhostMoves : userArrows;
+	if (previewing && std::find(sameKind.begin(), sameKind.end(), preview) == sameKind.end()) {
+		layout.previewIsArrow = !annotationGhost || !play(annotationStartSquare, annotationCurrentSquare, true);
 	}
 	return layout;
 }
@@ -435,7 +542,25 @@ void BoardWidget::paintBoard(QPainter& painter) const {
 		const bool isLight = (getFile(square) + getRank(square)) % 2 == 1;
 		painter.fillRect(getSquareRect(square), isLight ? getColor(ColorRole::LIGHT_SQUARE) : getColor(ColorRole::DARK_SQUARE));
 	}
+}
 
+void BoardWidget::paintControlTint(QPainter& painter) const {
+	if (controlField.isNull()) {
+		return;
+	}
+	QImage shown = controlFadeProgress < 1 ? mixFields(previousControlField, controlField, controlFadeProgress) : controlField;
+	if (orientation == BLACK) {
+		shown = shown.mirrored(true, true);	//rank 1 at the top, the h-file on the left
+	}
+	painter.save();
+	painter.setRenderHint(QPainter::SmoothPixmapTransform);
+	painter.setCompositionMode(QPainter::CompositionMode_Overlay);
+	painter.setOpacity(CONTROL_TINT_STRENGTH);
+	painter.drawImage(QRectF(getBoardRect()), shown);
+	painter.restore();
+}
+
+void BoardWidget::paintCoordinates(QPainter& painter) const {
 	const int size = getSquareSize();
 	const qreal padding = std::max(2, size / 24);
 	QFont font = painter.font();
@@ -462,6 +587,10 @@ void BoardWidget::paintSelections(QPainter& painter) const {
 	if (lastMove) {
 		painter.fillRect(getSquareRect(getSource(*lastMove)), getColor(ColorRole::LAST_MOVE));
 		painter.fillRect(getSquareRect(getDestination(*lastMove)), getColor(ColorRole::LAST_MOVE));
+	}
+	if (premove) {
+		painter.fillRect(getSquareRect(premove->getSource()), getColor(ColorRole::PREMOVE));
+		painter.fillRect(getSquareRect(premove->getDestination()), getColor(ColorRole::PREMOVE));
 	}
 	if (inputState != InputState::IDLE && isValidSquare(selectedSquare)) {
 		painter.fillRect(getSquareRect(selectedSquare), getColor(ColorRole::SELECTION));
@@ -594,6 +723,22 @@ void BoardWidget::paintArrows(QPainter& painter, const UserGhostLayout& layout) 
 		previewColor.setAlphaF(previewColor.alphaF() * 0.6f);
 		paintArrow(painter, annotationStartSquare, annotationCurrentSquare, previewColor);
 	}
+}
+
+//a rounded outline just inside the square, coming and going with flashLevel
+void BoardWidget::paintFlash(QPainter& painter) const {
+	if (!isValidSquare(flashedSquare) || flashLevel <= 0) {
+		return;
+	}
+	const qreal width = getSquareSize() * FLASH_WIDTH;
+	QColor color = getColor(ColorRole::ENGINE_ARROW);
+	color.setAlpha(static_cast<int>(std::lround(FLASH_ALPHA * flashLevel)));
+	painter.save();
+	painter.setPen(QPen(color, width));
+	painter.setBrush(Qt::NoBrush);
+	const QRectF rect = getSquareRect(flashedSquare).adjusted(width / 2, width / 2, -width / 2, -width / 2);
+	painter.drawRoundedRect(rect, width, width);
+	painter.restore();
 }
 
 void BoardWidget::paintDraggedPiece(QPainter& painter) const {
@@ -751,6 +896,7 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
 		}
 		annotationStartSquare = square;
 		annotationCurrentSquare = square;
+		annotationGhost = event->modifiers().testFlag(Qt::ShiftModifier);
 		update();
 		return;
 	}
@@ -758,12 +904,13 @@ void BoardWidget::mousePressEvent(QMouseEvent* event) {
 	if (event->button() == Qt::LeftButton) {
 		annotationStartSquare = NO_SQUARE;
 		annotationCurrentSquare = NO_SQUARE;
-		if (!userHighlights.empty() || !userArrows.empty()) {
+		if (!userHighlights.empty() || !userArrows.empty() || !userGhostMoves.empty()) {
 			userHighlights.clear();
 			userArrows.clear();
-			emit userAnnotationsChanged(userHighlights, userArrows);
+			userGhostMoves.clear();
+			emitUserAnnotations();
 		}
-		if (interactive) {
+		if (interactive || isPremoving()) {
 			handleLeftPress(square, cursor);
 		}
 		update();
@@ -786,7 +933,7 @@ void BoardWidget::mouseMoveEvent(QMouseEvent* event) {
 
 void BoardWidget::mouseReleaseEvent(QMouseEvent* event) {
 	const Square square = getSquareAt(event->position());
-	if (event->button() == Qt::LeftButton && interactive) {
+	if (event->button() == Qt::LeftButton && (interactive || isPremoving())) {
 		handleLeftRelease(square);
 	} else if (event->button() == Qt::RightButton) {
 		handleRightRelease(square);
@@ -796,12 +943,17 @@ void BoardWidget::mouseReleaseEvent(QMouseEvent* event) {
 
 void BoardWidget::handleLeftPress(Square square, const QPointF& cursor) {
 	if (!isValidSquare(square)) {
+		premove.reset();
 		endInteraction(true);
 		return;
 	}
 	Color color;
 	PieceType type;
 	const bool hasPiece = getPieceAt(square, color, type);
+	if (isPremoving() && inputState == InputState::IDLE && (!hasPiece || color != *premoveSide)) {
+		premove.reset();	//a left click anywhere else drops the premove
+		return;
+	}
 
 	switch (inputState) {
 		case InputState::IDLE:
@@ -855,11 +1007,12 @@ void BoardWidget::handleRightRelease(Square square) {
 		if (square == annotationStartSquare) {
 			toggleUserHighlight(Highlight(square));
 		} else {
-			toggleUserArrow(Arrow(annotationStartSquare, square));
+			toggleUserArrow(Arrow(annotationStartSquare, square), annotationGhost);
 		}
 	}
 	annotationStartSquare = NO_SQUARE;
 	annotationCurrentSquare = NO_SQUARE;
+	annotationGhost = false;
 }
 
 void BoardWidget::beginDrag(Square square, const QPointF& cursor, bool fromDirtySelect) {
@@ -869,7 +1022,7 @@ void BoardWidget::beginDrag(Square square, const QPointF& cursor, bool fromDirty
 	dragStartedFromDirtySelect = fromDirtySelect;
 	dragCursor = cursor;
 	setCursor(Qt::ClosedHandCursor);
-	if (selectionChanged) {
+	if (selectionChanged && !isPremoving()) {	//a premove has no legal moves to show yet
 		emit squareSelected(square);
 	}
 }
@@ -887,6 +1040,11 @@ void BoardWidget::endInteraction(bool notify) {
 }
 
 void BoardWidget::attemptMove(Square source, Square destination) {
+	if (isPremoving()) {	//kept until the other side has moved, checked then
+		premove = Arrow(source, destination);
+		endInteraction(false);
+		return;
+	}
 	const std::vector<Move> candidates = getLegalMovesBetween(source, destination);
 	std::optional<Move> move;
 
@@ -931,17 +1089,29 @@ void BoardWidget::toggleUserHighlight(Highlight highlight) {
 	} else {
 		userHighlights.push_back(highlight);
 	}
-	emit userAnnotationsChanged(userHighlights, userArrows);
+	emitUserAnnotations();
 	update();
 }
 
-void BoardWidget::toggleUserArrow(Arrow arrow) {
-	const auto found = std::find(userArrows.begin(), userArrows.end(), arrow);
-	if (found != userArrows.end()) {
-		userArrows.erase(found);
+//drawing the same move again takes it away; drawing it as the other kind turns it into that kind
+void BoardWidget::toggleUserArrow(Arrow arrow, bool ghost) {
+	std::vector<Arrow>& sameKind = ghost ? userGhostMoves : userArrows;
+	std::vector<Arrow>& otherKind = ghost ? userArrows : userGhostMoves;
+	const auto found = std::find(sameKind.begin(), sameKind.end(), arrow);
+	if (found != sameKind.end()) {
+		sameKind.erase(found);
 	} else {
-		userArrows.push_back(arrow);
+		std::erase(otherKind, arrow);
+		sameKind.push_back(arrow);
 	}
-	emit userAnnotationsChanged(userHighlights, userArrows);
+	emitUserAnnotations();
 	update();
+}
+
+void BoardWidget::emitUserAnnotations() {
+	emit userAnnotationsChanged(userHighlights, getUserArrows());
+}
+
+bool BoardWidget::isPremoving() const {
+	return premoveSide.has_value() && position.side_to_move != *premoveSide;
 }

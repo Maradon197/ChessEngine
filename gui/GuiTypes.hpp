@@ -29,6 +29,7 @@ enum class ColorRole {
 	USER_HIGHLIGHT, USER_ARROW, ENGINE_HIGHLIGHT, ENGINE_ARROW,
 	EVAL_PANEL, MOVES_PANEL, PRINCIPLES_PANEL,
 	USER_GHOST,	//added last: the saved colors are stored by index
+	PREMOVE,
 	COUNT
 };
 constexpr std::size_t COLOR_ROLE_COUNT = static_cast<std::size_t>(ColorRole::COUNT);
@@ -82,6 +83,11 @@ constexpr int MAX_QUIESCENCE_DEPTH = 12;
 constexpr int DEFAULT_QUIESCENCE_DEPTH = 3;	//the GUI's own default, the engine's SearchLimits::DEFAULT_QUIESCENCE_DEPTH is separate
 //raised when the defaults above change: settings saved under an older version start over from the new defaults once
 constexpr int SEARCH_DEFAULTS_VERSION = 2;
+//board control tint in the analysis: the position this many plies down the engine's best line, 0 = off
+//the slider's last step follows the line to its end, whatever the search reached (stored as CONTROL_TRACK_DEPTH)
+constexpr int MAX_CONTROL_DEPTH = MAX_SEARCH_DEPTH;
+constexpr int CONTROL_TRACK_DEPTH = 64;
+constexpr int DEFAULT_CONTROL_DEPTH = 2;
 
 //own types so they can't be mixed up with Square and Move
 class Highlight {
