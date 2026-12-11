@@ -1,5 +1,17 @@
 # GUI – using the Doorman
 
+Folders (each is an include directory, headers are included by name alone):
+
+| Folder      | What lives there                                                                 |
+|-------------|----------------------------------------------------------------------------------|
+| `common/`   | `Doorman`, shared types (`GuiTypes`, `MoveBits`), theme colours, key bindings    |
+| `board/`    | the board, its board-control tint (`ControlField`), the move tree overlay        |
+| `analysis/` | the analysis sidebar and its cards: score, criteria, "why this move", principles |
+| `search/`   | search recording, the search window and its tree, depth bar, search settings     |
+| `play/`     | the play view and its new-game / game-over card                                  |
+| `games/`    | saved games: the library on disk and the game list sidebar                       |
+| `window/`   | main window, toolbar, view switch, tutorial, Flight School launcher              |
+
 `Doorman` is the only object the rest of the project talks to. Widgets register themselves with it; nothing touches a widget directly. `app/main.cpp` shows the complete wiring with the core:
 
 ```cpp
