@@ -122,18 +122,8 @@ void showDemoValues(Doorman& doorman, BoardState& board, LegalMoveGenerator& gen
 	doorman.setSquareValues(control.values, control.balance);
 }
 
-//the board control tint for the position controlDepth plies down the engine's best line (quiescence captures included),
-//softly blended with the positions right before and after it so it doesn't jump with every ply; a line shorter than
-//controlDepth (or CONTROL_TRACK_DEPTH) shows its end. Nothing is searched or evaluated for this: each position on the
-//line gets the same vector as the current one, the vectors are averaged with these weights, then drawn as usual
-//	NEIGHBOUR_WEIGHT	the plies right before and after the chosen one, the chosen one counts 1
-//	UNSETTLED_FACTOR	a position whose next move on the line is a capture is mid-exchange and counts this much less,
-//						the position after the capture takes over
-void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnapshot>& snapshot, const LegalMoveGenerator& generator,
-	int controlDepth) {
-	constexpr float NEIGHBOUR_WEIGHT = 0.3f;
-	constexpr float UNSETTLED_FACTOR = 0.35f;
-
+//the engine's best line in a search state, quiescence captures included
+std::vector<Move> getBestLine(const std::shared_ptr<const SearchSnapshot>& snapshot) {
 	const SearchTreeModel model(snapshot, nullptr);
 	std::vector<Move> line;
 	for (const std::vector<int>* part : {&model.getBestLine(), &model.getQuiescenceTail()}) {
@@ -141,7 +131,24 @@ void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnap
 			line.push_back(model.getNode(node).move);
 		}
 	}
-	const std::size_t center = std::min(static_cast<std::size_t>(std::max(controlDepth, 0)), line.size());
+	return line;
+}
+
+//the board control tint for the position controlDepth plies down the engine's best line (quiescence captures included),
+//softly blended with the positions right before and after it so it doesn't jump with every ply; a line shorter than
+//controlDepth (or CONTROL_TRACK_DEPTH) shows its end. Nothing is searched or evaluated for this: each position on the
+//line gets the same vector as the current one, the vectors are averaged with these weights, then drawn as usual
+//	NEIGHBOUR_WEIGHT	the plies right before and after the chosen one, the chosen one counts 1
+//	UNSETTLED_FACTOR	a position whose next move on the line is a capture is mid-exchange and counts this much less,
+//						the position after the capture takes over
+//offset: plies of the line already played on the board (the user followed the engine's prediction), counted from there
+void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnapshot>& snapshot, const LegalMoveGenerator& generator,
+	int controlDepth, int offset) {
+	constexpr float NEIGHBOUR_WEIGHT = 0.3f;
+	constexpr float UNSETTLED_FACTOR = 0.35f;
+
+	const std::vector<Move> line = getBestLine(snapshot);
+	const std::size_t center = std::min(static_cast<std::size_t>(std::max(offset, 0) + std::max(controlDepth, 0)), line.size());
 	const std::size_t first = center > 0 ? center - 1 : 0;
 	const std::size_t last = std::min(center + 1, line.size());
 
@@ -356,7 +363,16 @@ int main(int argc, char* argv[]) {
 	std::vector<Move> playGameMoves;	//the play view's running game, brought back when the view is shown again
 	bool treeHoldsPlayGame = true;	//false once another game was loaded into the tree
 	bool engineMovePending = false;	//play view: the engine's move is found and flashes, it lands in a moment
-	std::shared_ptr<const SearchSnapshot> lineSnapshot;	//analysis: the latest search state, its best line tints the board
+	//analysis: the board control tint looks down the engine's best line of lineSnapshot, a settled search state; while
+	//the user plays along that line (lineOffset plies so far) it stays and just shifts, so the tint doesn't start over
+	//from the bare position after every predicted move. lineNode: the tree node it belongs to now
+	std::shared_ptr<const SearchSnapshot> lineSnapshot;
+	int lineOffset = 0;
+	NodeId lineNode = ROOT_NODE;
+	//a new search only replaces the line once it is deeper than the last one got (fixed depth: once it is done), so
+	//the tint doesn't run back and forth through the shallow depths
+	int settledDepth = 0;
+	int reachedDepth = 0;	//the depth the running (or last) analysis search has finished
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
 	std::function<void()> updateExplanations;	//below: why the arrows' moves are good, while the engine's arrow is shown
 	ExplanationPick explanationPick;	//the principle row of the card whose meaning the board shows, move 0: none
@@ -389,8 +405,8 @@ int main(int argc, char* argv[]) {
 		if (window.getViewMode() != ViewMode::ANALYSIS || window.getControlDepth() <= 0) {
 			return;
 		}
-		if (lineSnapshot && lineSnapshot->tag == positionVersion) {
-			showBestLineValues(doorman, lineSnapshot, legalMoveGenerator, window.getControlDepth());
+		if (lineSnapshot && lineNode == doorman.getCurrentTreeNode()) {
+			showBestLineValues(doorman, lineSnapshot, legalMoveGenerator, window.getControlDepth(), lineOffset);
 		} else {
 			showDemoValues(doorman, board, legalMoveGenerator);
 		}
@@ -404,7 +420,7 @@ int main(int argc, char* argv[]) {
 
 	//the core's position changed: the engine's arrow is outdated right away, the score once a new one is overdue
 	const auto onPositionChanged = [&] {
-		showDemoValues(doorman, board, legalMoveGenerator);
+		showControlValues();
 		showEvaluation(doorman, board, evaluator);
 		legalMoves.count = 0;
 		++positionVersion;
@@ -425,9 +441,20 @@ int main(int argc, char* argv[]) {
 	//a verified move, from the user or the engine
 	const auto applyMove = [&](Move move) {
 		const std::string label = MoveNotation::buildMoveString(move, board.getPosition());	//before the move is made
+		bool followsLine = false;	//the move the tint's line expected next
+		if (lineSnapshot && lineNode == doorman.getCurrentTreeNode()) {
+			const std::vector<Move> line = getBestLine(lineSnapshot);
+			followsLine = lineOffset < static_cast<int>(line.size()) && line[static_cast<std::size_t>(lineOffset)] == move;
+		}
 		board.makeMove(move);
 		doorman.playMove(move, label);				//advances or forks the move tree
 		doorman.setPosition(board.getPosition());	//the core's position is authoritative
+		if (followsLine) {
+			++lineOffset;
+			lineNode = doorman.getCurrentTreeNode();
+		} else {
+			lineSnapshot.reset();
+		}
 		onPositionChanged();
 
 		if (window.getViewMode() != ViewMode::PLAY || window.getPlayGameState() != PlayView::GameState::RUNNING) {
@@ -656,6 +683,10 @@ int main(int argc, char* argv[]) {
 		searcher.setMaxQuiescenceDepth(quiescenceDepth);
 		searcher.clearStopSearchFlag();	//here on the GUI thread: a stop that comes right after this still counts
 		depthLimit.arm(searchedCandidates.empty() ? targetDepth : 0);	//the candidate search deepens on its own
+		if (purpose == SearchPurpose::ANALYSIS) {
+			settledDepth = targetDepth > 0 ? targetDepth : reachedDepth;
+			reachedDepth = 0;
+		}
 		searchThread = std::thread([&, version, depth, targetDepth, timeMs, limit, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
 			boardCopy = board, generatorCopy = legalMoveGenerator, evaluatorCopy = evaluator]() mutable {
 			searchRecorder.begin(boardCopy, targetDepth, origin, version, candidates, quiescenceDepth,
@@ -696,7 +727,10 @@ int main(int argc, char* argv[]) {
 					//the board control tint looks down the finished best line now
 					const std::shared_ptr<const SearchSnapshot> snapshot = searchRecorder.takeSnapshot(0);
 					if (snapshot && snapshot->finished && snapshot->tag == version) {
+						reachedDepth = snapshot->depth;
 						lineSnapshot = snapshot;
+						lineOffset = 0;
+						lineNode = doorman.getCurrentTreeNode();
 						showControlValues();
 					}
 				}
@@ -753,8 +787,13 @@ int main(int argc, char* argv[]) {
 				showEngineArrow(snapshot->bestMoveSoFar);
 				showSearchScore(doorman, snapshot->bestScoreSoFar, snapshot->root.getPosition().side_to_move);
 				scoreVersion = positionVersion;
-				lineSnapshot = snapshot;	//the tint follows the line while the engine deepens it
-				showControlValues();
+				reachedDepth = std::max(reachedDepth, snapshot->depth - 1);	//the running iteration isn't done yet
+				if (snapshot->depth > settledDepth) {	//deeper than the line shown: the tint follows it while it deepens
+					lineSnapshot = snapshot;
+					lineOffset = 0;
+					lineNode = doorman.getCurrentTreeNode();
+					showControlValues();
+				}
 			}
 		}
 		searchRecorder.requestSnapshot();	//picked up at the next tick

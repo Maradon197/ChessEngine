@@ -8,7 +8,7 @@ class Doorman;
 class QVariantAnimation;
 
 //the engine's overall score as one big number on a backdrop that is white when white is winning, black when black
-//is, grey in between (same curve as a classic eval bar, eased), with a plain-words line under it ("White is better")
+//is, grey in between (same curve as a classic eval bar, eased)
 //the board control map that used to sit above it is now the tint on the analysis board itself
 class EvalScoreWidget : public QWidget {
 	Q_OBJECT
@@ -30,11 +30,10 @@ protected:
 	void paintEvent(QPaintEvent* event) override;
 
 private:
-	void setScore(const QString& text, const QString& words, qreal share);
+	void setScore(const QString& text, qreal share);
 
 	QColor panelColor;
 	QString scoreText;	//"+0.35", "#3", "–"
-	QString scoreWords;	//"White is slightly better"
 	qreal scoreShare = 0.5;	//shown share of white: 0 black wins, 1 white wins; eased
 	bool hasScore = false;
 	QVariantAnimation* scoreEase = nullptr;

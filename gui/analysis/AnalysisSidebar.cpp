@@ -4,15 +4,16 @@
 #include <cmath>
 
 #include <QCheckBox>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QScrollArea>
-#include <QSignalBlocker>
 #include <QSlider>
 #include <QSettings>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
 
+#include "Doorman.hpp"
 #include "EvalCriteriaWidget.hpp"
 #include "EvalScoreWidget.hpp"
 #include "MoveExplanationWidget.hpp"
@@ -28,6 +29,7 @@ constexpr int SLIDE_DURATION = 240;
 const char* const SHOWN_KEY = "layout/analysisSidebarShown";
 const char* const ARROW_KEY = "engine/showArrow";
 const char* const CONTROL_KEY = "analysis/controlDepth";
+const char* const TINT_KEY = "analysis/controlTintPercent";
 
 int controlDepthToSlider(int depth) {
 	return depth >= CONTROL_TRACK_DEPTH ? MAX_CONTROL_DEPTH + 1 : std::clamp(depth, 0, MAX_CONTROL_DEPTH);
@@ -48,25 +50,101 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	auto* layout = new QVBoxLayout(column);
 	layout->setContentsMargins(GAP_TO_BOARD, 0, 0, 0);
 	layout->setSpacing(10);
-	//how deep the engine analyses, like the play view's setting but its own
-	auto* depthSettings = new QWidget(column);
-	auto* depthLayout = new QVBoxLayout(depthSettings);
-	depthLayout->setContentsMargins(0, 0, 0, 0);
-	depthLayout->setSpacing(4);
-	searchSettings = new SearchSettingsWidget(
-		tr("How many half-moves the engine searches for the score and its arrow. Deeper is more exact, but slower."),
-		tr("How long the engine may think about every position for the score and its arrow. It looks one half-move deeper "
-			"after the other and shows the deepest result it finished in time. With both limits off it keeps going "
-			"until the position changes."),
-		QStringLiteral("engine/analysis"), DEFAULT_ANALYSIS_DEPTH, true, depthSettings);
-	depthLayout->addWidget(searchSettings);
-	connect(searchSettings, &SearchSettingsWidget::limitChanged, this, &AnalysisSidebar::searchLimitChanged);
-	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &AnalysisSidebar::quiescenceDepthChanged);
-	connect(searchSettings, &SearchSettingsWidget::moveNowRequested, this, &AnalysisSidebar::moveNowRequested);
-	searchSettings->setMoveNowText(tr("The engine stops analysing this position: its arrow and score show the best move "
-		"it has found so far. It analyses again when the position changes."));
+	//the sidebar's settings come in two groups under a small header each: what the GUI shows (display) and how the
+	//engine searches (engine), so it's clear which sliders cost thinking time and which only change the picture
+	const auto addSectionHeader = [](QVBoxLayout* sectionLayout, QWidget* section, const QString& title) {
+		auto* row = new QHBoxLayout;
+		row->setSpacing(8);
+		auto* label = new QLabel(title, section);
+		QFont headerFont = label->font();
+		headerFont.setBold(true);
+		headerFont.setCapitalization(QFont::AllUppercase);
+		headerFont.setLetterSpacing(QFont::PercentageSpacing, 108);
+		headerFont.setPointSizeF(headerFont.pointSizeF() * 0.85);
+		label->setFont(headerFont);
+		label->setForegroundRole(QPalette::PlaceholderText);
+		auto* line = new QFrame(section);
+		line->setFrameShape(QFrame::HLine);
+		line->setFrameShadow(QFrame::Plain);
+		line->setForegroundRole(QPalette::Mid);
+		row->addWidget(label);
+		row->addWidget(line, 1);
+		sectionLayout->addLayout(row);
+		sectionLayout->addSpacing(2);
+	};
+	//caption and value in one row, the slider below, like the engine's sliders
+	const auto addSlider = [](QVBoxLayout* sectionLayout, QWidget* section, const QString& caption, const QString& tip,
+		int minimum, int maximum, QLabel*& value) {
+		auto* row = new QHBoxLayout;
+		auto* captionLabel = new QLabel(caption, section);
+		QFont captionFont = captionLabel->font();
+		captionFont.setBold(true);
+		captionLabel->setFont(captionFont);
+		value = new QLabel(section);
+		row->addWidget(captionLabel);
+		row->addStretch(1);
+		row->addWidget(value);
+		sectionLayout->addLayout(row);
+		auto* slider = new QSlider(Qt::Horizontal, section);
+		slider->setRange(minimum, maximum);
+		slider->setPageStep(1);
+		slider->setTickPosition(QSlider::TicksBelow);
+		slider->setTickInterval(1);
+		slider->setFocusPolicy(Qt::NoFocus);	//the arrow keys stay with the key bindings
+		slider->setCursor(Qt::PointingHandCursor);
+		for (QWidget* widget : std::initializer_list<QWidget*>{slider, captionLabel, value}) {
+			widget->setToolTip(tip);
+		}
+		sectionLayout->addWidget(slider);
+		return slider;
+	};
 
-	engineArrow = new QCheckBox(tr("Show the engine's arrow"), depthSettings);
+	//display: the board control tint (how far down the engine's best line, how strong) and the engine's arrow
+	auto* displaySettings = new QWidget(column);
+	auto* displayLayout = new QVBoxLayout(displaySettings);
+	displayLayout->setContentsMargins(0, 0, 0, 0);
+	displayLayout->setSpacing(4);
+	addSectionHeader(displayLayout, displaySettings, tr("Display"));
+
+	controlSlider = addSlider(displayLayout, displaySettings, tr("Board control"),
+		tr("Tints the board by who controls which area: brighter belongs to white, darker to black. "
+			"The slider picks how many half-moves down the engine's best line the board is looked at, so you see where the "
+			"line is heading. Off leaves the board as it is; at the right end it follows the line as far as the engine has looked."),
+		0, MAX_CONTROL_DEPTH + 1, controlValue);
+	controlDepth = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).value(CONTROL_KEY, DEFAULT_CONTROL_DEPTH).toInt();
+	controlSlider->setValue(controlDepthToSlider(controlDepth));	//not connected yet: no change
+
+	displayLayout->addSpacing(4);
+	tintSlider = addSlider(displayLayout, displaySettings, tr("Tint strength"),
+		tr("How strongly the board control shows on the squares."),
+		MIN_CONTROL_TINT_PERCENT / CONTROL_TINT_STEP_PERCENT, 100 / CONTROL_TINT_STEP_PERCENT, tintValue);
+	tintPercent = std::clamp(QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).value(TINT_KEY, DEFAULT_CONTROL_TINT_PERCENT).toInt(),
+		MIN_CONTROL_TINT_PERCENT, 100);
+	tintSlider->setValue(tintPercent / CONTROL_TINT_STEP_PERCENT);
+
+	const auto updateControlLabels = [this] {
+		controlValue->setText(controlDepth == 0 ? tr("Off")
+			: controlDepth >= CONTROL_TRACK_DEPTH ? tr("Track current depth")
+			: controlDepth == 1 ? tr("1 ply ahead") : tr("%1 plies ahead").arg(controlDepth));
+		tintValue->setText(QString("%1 %").arg(tintPercent));
+		tintSlider->setEnabled(controlDepth > 0);	//nothing to tint
+	};
+	updateControlLabels();
+	connect(controlSlider, &QSlider::valueChanged, this, [this, updateControlLabels](int position) {
+		controlDepth = sliderToControlDepth(position);
+		QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).setValue(CONTROL_KEY, controlDepth);
+		updateControlLabels();
+		emit controlDepthChanged(controlDepth);
+	});
+	connect(tintSlider, &QSlider::valueChanged, this, [this, updateControlLabels, &doorman](int position) {
+		tintPercent = position * CONTROL_TINT_STEP_PERCENT;
+		QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).setValue(TINT_KEY, tintPercent);
+		updateControlLabels();
+		doorman.setControlTintStrength(tintPercent / 100.0);
+	});
+	doorman.setControlTintStrength(tintPercent / 100.0);
+
+	engineArrow = new QCheckBox(tr("Show the engine's arrow"), displaySettings);
 	engineArrow->setFocusPolicy(Qt::NoFocus);
 	engineArrow->setCursor(Qt::PointingHandCursor);
 	QFont smallFont = engineArrow->font();
@@ -77,65 +155,39 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 		QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).setValue(ARROW_KEY, shown);
 		emit engineArrowShownChanged(shown);
 	});
-	depthLayout->addWidget(engineArrow);
+	displayLayout->addSpacing(4);
+	displayLayout->addWidget(engineArrow);
 
-	searchStatus = new SearchStatusLine(depthSettings);
-	depthLayout->addSpacing(2);
-	depthLayout->addWidget(searchStatus);
+	//engine: how deep the engine analyses, like the play view's setting but its own, and how far it has got
+	auto* engineSettings = new QWidget(column);
+	auto* engineLayout = new QVBoxLayout(engineSettings);
+	engineLayout->setContentsMargins(0, 0, 0, 0);
+	engineLayout->setSpacing(4);
+	addSectionHeader(engineLayout, engineSettings, tr("Engine"));
+	searchSettings = new SearchSettingsWidget(
+		tr("How many half-moves the engine searches for the score and its arrow. Deeper is more exact, but slower."),
+		tr("How long the engine may think about every position for the score and its arrow. It looks one half-move deeper "
+			"after the other and shows the deepest result it finished in time. With both limits off it keeps going "
+			"until the position changes."),
+		QStringLiteral("engine/analysis"), DEFAULT_ANALYSIS_DEPTH, true, engineSettings);
+	engineLayout->addWidget(searchSettings);
+	connect(searchSettings, &SearchSettingsWidget::limitChanged, this, &AnalysisSidebar::searchLimitChanged);
+	connect(searchSettings, &SearchSettingsWidget::quiescenceDepthChanged, this, &AnalysisSidebar::quiescenceDepthChanged);
+	connect(searchSettings, &SearchSettingsWidget::moveNowRequested, this, &AnalysisSidebar::moveNowRequested);
+	searchSettings->setMoveNowText(tr("The engine stops analysing this position: its arrow and score show the best move "
+		"it has found so far. It analyses again when the position changes."));
+	searchStatus = new SearchStatusLine(engineSettings);
+	engineLayout->addSpacing(4);
+	engineLayout->addWidget(searchStatus);
 
-	//board control: the tint on the board, from a position further down the engine's best line
-	auto* controlSettings = new QWidget(column);
-	auto* controlLayout = new QVBoxLayout(controlSettings);
-	controlLayout->setContentsMargins(0, 0, 0, 0);
-	controlLayout->setSpacing(4);
-	const QString controlTip = tr("Tints the board by who controls which area: brighter belongs to white, darker to black. "
-		"The slider picks how many half-moves down the engine's best line the board is looked at, so you see where the "
-		"line is heading. Off leaves the board as it is; at the right end it follows the line as far as the engine has looked.");
-	auto* controlRow = new QHBoxLayout;
-	auto* controlCaption = new QLabel(tr("Board control"), controlSettings);
-	QFont captionFont = controlCaption->font();
-	captionFont.setBold(true);
-	controlCaption->setFont(captionFont);
-	controlValue = new QLabel(controlSettings);
-	controlRow->addWidget(controlCaption);
-	controlRow->addStretch(1);
-	controlRow->addWidget(controlValue);
-	controlLayout->addLayout(controlRow);
-	controlSlider = new QSlider(Qt::Horizontal, controlSettings);
-	controlSlider->setRange(0, MAX_CONTROL_DEPTH + 1);
-	controlSlider->setPageStep(1);
-	controlSlider->setTickPosition(QSlider::TicksBelow);
-	controlSlider->setTickInterval(1);
-	controlSlider->setFocusPolicy(Qt::NoFocus);	//the arrow keys stay with the key bindings
-	controlSlider->setCursor(Qt::PointingHandCursor);
-	for (QWidget* widget : std::initializer_list<QWidget*>{controlSlider, controlCaption, controlValue}) {
-		widget->setToolTip(controlTip);
-	}
-	controlLayout->addWidget(controlSlider);
-	controlDepth = QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).value(CONTROL_KEY, DEFAULT_CONTROL_DEPTH).toInt();
-	{
-		const QSignalBlocker blocker(controlSlider);
-		controlSlider->setValue(controlDepthToSlider(controlDepth));
-	}
-	const auto updateControlLabel = [this] {
-		controlValue->setText(controlDepth == 0 ? tr("Off")
-			: controlDepth >= CONTROL_TRACK_DEPTH ? tr("Track current depth")
-			: controlDepth == 1 ? tr("1 ply ahead") : tr("%1 plies ahead").arg(controlDepth));
-	};
-	updateControlLabel();
-	connect(controlSlider, &QSlider::valueChanged, this, [this, updateControlLabel](int position) {
-		controlDepth = sliderToControlDepth(position);
-		QSettings(SETTINGS_ORGANIZATION, SETTINGS_APPLICATION).setValue(CONTROL_KEY, controlDepth);
-		updateControlLabel();
-		emit controlDepthChanged(controlDepth);
-	});
-
-	//the score first, then why, the board tint, the engine settings, and at the bottom why the arrow's move:
+	//the score first, then why, the display and engine settings, and at the bottom why the arrow's move:
 	//it changes size while the engine searches, down there it doesn't push anything else around
 	layout->addWidget(new EvalScoreWidget(doorman, column));
 	layout->addWidget(new EvalCriteriaWidget(doorman, column));
-	layout->addWidget(controlSettings);
-	layout->addWidget(depthSettings);
+	layout->addSpacing(4);
+	layout->addWidget(displaySettings);
+	layout->addSpacing(6);
+	layout->addWidget(engineSettings);
 	layout->addWidget(new MoveExplanationWidget(doorman, column));
 	layout->addStretch(1);
 

@@ -211,6 +211,11 @@ void Doorman::setSquareValues(const SquareValues& values, float balance) {
 	});
 }
 
+void Doorman::setControlTintStrength(qreal strength) {
+	controlTintStrength = strength;
+	if (board) board->setControlTintStrength(strength);
+}
+
 void Doorman::setControlTintShown(bool shown) {
 	runInGuiThread([this, shown] {
 		if (controlTintShown == shown) return;
@@ -413,6 +418,7 @@ std::vector<Principle> Doorman::getPrinciples() const {
 void Doorman::attach(BoardWidget& boardWidget) {
 	board = &boardWidget;
 	applyColors();
+	boardWidget.setControlTintStrength(controlTintStrength);
 	connect(&boardWidget, &BoardWidget::moveAttempted, this, &Doorman::moveAttempted);
 	connect(&boardWidget, &BoardWidget::squareSelected, this, &Doorman::squareSelected);
 	connect(&boardWidget, &BoardWidget::selectionCleared, this, &Doorman::selectionCleared);

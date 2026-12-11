@@ -64,6 +64,7 @@ public:
 	void clearCriteria();
 	void setSquareValues(const SquareValues& values, float balance = 0);	//board control tint, positive: good for white; balance tilts the whole map
 	void setControlTintShown(bool shown);	//the tint on the board, off: the squares as they are
+	void setControlTintStrength(qreal strength);	//0 nothing .. 1 a full overlay (GUI thread)
 	void setMoveExplanations(const std::vector<MoveExplanation>& explanations);	//why the arrows' moves are good, in the analysis sidebar
 	void clearMoveExplanations();
 	void clearExplanationPick();	//the card's picked principle row goes back to normal
@@ -145,6 +146,7 @@ private:
 	SquareValues controlValues{};	//GUI thread: the latest board control values, shown when the tint is on
 	float controlBalance = 0;
 	bool controlTintShown = false;
+	qreal controlTintStrength = DEFAULT_CONTROL_TINT_PERCENT / 100.0;
 	ThemeMode themeMode = ThemeMode::SYSTEM;
 	bool darkTheme = false;
 	std::array<std::optional<ColorValue>, COLOR_ROLE_COUNT> customColors;

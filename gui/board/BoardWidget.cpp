@@ -42,8 +42,7 @@ constexpr qreal MATERIAL_ICON = 0.58;	//captured piece height in the strip
 constexpr std::array<int, 6> START_COUNTS = {8, 2, 2, 2, 1, 1};
 constexpr std::array<int, 6> MATERIAL_VALUES = {1, 3, 3, 5, 9, 0};
 //board control tint: the field is laid over the squares in overlay mode, mid grey leaves a square as it is, white
-//lightens it, black darkens it; the strength is how far it goes (0 nothing, 1 full overlay)
-constexpr qreal CONTROL_TINT_STRENGTH = 0.6;
+//lightens it, black darkens it; how far it goes is the user's tint strength (sidebar slider)
 constexpr int CONTROL_FADE_DURATION = 500;
 constexpr int FLASH_ALPHA = 200;	//the flash outline at its strongest, in the engine arrow colour
 constexpr qreal FLASH_WIDTH = 0.07;	//of a square
@@ -346,6 +345,11 @@ void BoardWidget::flashSquare(Square square, int durationMs) {
 	flash->start();
 }
 
+void BoardWidget::setControlTintStrength(qreal strength) {
+	controlTintStrength = std::clamp(strength, 0.0, 1.0);
+	update();
+}
+
 void BoardWidget::setControlField(const QImage& field) {
 	//whatever is on screen right now fades out
 	previousControlField = controlFade->state() == QAbstractAnimation::Running
@@ -555,7 +559,7 @@ void BoardWidget::paintControlTint(QPainter& painter) const {
 	painter.save();
 	painter.setRenderHint(QPainter::SmoothPixmapTransform);
 	painter.setCompositionMode(QPainter::CompositionMode_Overlay);
-	painter.setOpacity(CONTROL_TINT_STRENGTH);
+	painter.setOpacity(controlTintStrength);
 	painter.drawImage(QRectF(getBoardRect()), shown);
 	painter.restore();
 }

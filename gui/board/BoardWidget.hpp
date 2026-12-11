@@ -62,6 +62,7 @@ public:
 	//board control under the squares: a grayscale field (rank 8 at the top, mid grey = nobody's), blended into the
 	//square colours; it fades over when replaced. A null image takes the tint away
 	void setControlField(const QImage& field);
+	void setControlTintStrength(qreal strength);	//0 nothing .. 1 a full overlay
 
 	void setColor(ColorRole role, const QColor& color);
 	const QColor& getColor(ColorRole role) const;
@@ -172,6 +173,7 @@ private:
 	QImage previousControlField;	//faded out while controlField fades in
 	QVariantAnimation* controlFade = nullptr;
 	qreal controlFadeProgress = 1;
+	qreal controlTintStrength = 0.8;
 };
 
 #endif

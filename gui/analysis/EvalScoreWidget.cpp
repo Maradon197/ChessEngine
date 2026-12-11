@@ -13,17 +13,13 @@ namespace {
 
 constexpr qreal PADDING = 12;
 constexpr qreal HEADER_HEIGHT = 22;
-constexpr qreal BACKDROP_HEIGHT = 62;
+constexpr qreal BACKDROP_HEIGHT = 52;
 constexpr qreal CARD_RADIUS = 12;
 constexpr qreal BACKDROP_RADIUS = 8;
 constexpr int SCORE_EASE_DURATION = 260;
 //same curve lichess uses for its eval bar: centipawns to white's winning share; capped so full colour means mate
 constexpr double WIN_CHANCE_SLOPE = 0.00368208;
 constexpr double MIN_SHARE = 0.04;
-//the words under the number, by the score's size in centipawns
-constexpr int EQUAL_LIMIT = 30;
-constexpr int SLIGHT_LIMIT = 100;
-constexpr int BETTER_LIMIT = 300;
 const QString MINUS_SIGN = QString::fromUtf8("−");
 
 //screen grey isn't perceived linearly: the share goes through CIE L* lightness (perceptually even, 0 black, 100 white),
@@ -59,22 +55,14 @@ EvalScoreWidget::EvalScoreWidget(Doorman& doorman, QWidget* parent)
 void EvalScoreWidget::setOverallCentipawns(int centipawns) {
 	const QString magnitude = QString::number(std::abs(centipawns) / 100.0, 'f', 2);
 	const QString sign = centipawns > 0 ? "+" : centipawns < 0 ? MINUS_SIGN : "";
-	const int size = std::abs(centipawns);
-	const QString side = centipawns > 0 ? tr("White") : tr("Black");
-	const QString words = size < EQUAL_LIMIT ? tr("About equal")
-		: size < SLIGHT_LIMIT ? tr("%1 is slightly better").arg(side)
-		: size < BETTER_LIMIT ? tr("%1 is better").arg(side)
-		: tr("%1 is winning").arg(side);
 	const double share = 1.0 / (1.0 + std::exp(-WIN_CHANCE_SLOPE * centipawns));
-	setScore(sign + magnitude, words, std::clamp(share, MIN_SHARE, 1 - MIN_SHARE));
+	setScore(sign + magnitude, std::clamp(share, MIN_SHARE, 1 - MIN_SHARE));
 }
 
 void EvalScoreWidget::setOverallMate(int movesToMate) {
 	const QString text = movesToMate == 0 ? QStringLiteral("#")
 		: "#" + (movesToMate < 0 ? MINUS_SIGN : QString()) + QString::number(std::abs(movesToMate));
-	const QString words = movesToMate == 0 ? tr("Checkmate")
-		: tr("%1 mates in %n", nullptr, std::abs(movesToMate)).arg(movesToMate > 0 ? tr("White") : tr("Black"));
-	setScore(text, words, movesToMate == 0 ? 0.5 : movesToMate > 0 ? 1.0 : 0.0);
+	setScore(text, movesToMate == 0 ? 0.5 : movesToMate > 0 ? 1.0 : 0.0);
 }
 
 void EvalScoreWidget::clearOverall() {
@@ -82,18 +70,16 @@ void EvalScoreWidget::clearOverall() {
 	hasScore = false;
 	scoreShare = 0.5;
 	scoreText = QString::fromUtf8("–");
-	scoreWords.clear();
 	update();
 }
 
-void EvalScoreWidget::setScore(const QString& text, const QString& words, qreal share) {
+void EvalScoreWidget::setScore(const QString& text, qreal share) {
 	scoreEase->stop();
 	scoreEase->setStartValue(hasScore ? scoreShare : 0.5);
 	scoreEase->setEndValue(share);
 	scoreEase->start();
 	hasScore = true;
 	scoreText = text;
-	scoreWords = words;
 	update();
 }
 
@@ -144,20 +130,7 @@ void EvalScoreWidget::paintEvent(QPaintEvent* event) {
 	QFont scoreFont = font();
 	scoreFont.setBold(true);
 	scoreFont.setPointSizeF(scoreFont.pointSizeF() * 1.9);
-	QFont wordsFont = font();
-	wordsFont.setPointSizeF(wordsFont.pointSizeF() * 0.88);
-	const qreal scoreHeight = QFontMetricsF(scoreFont).height();
-	const qreal wordsHeight = scoreWords.isEmpty() ? 0 : QFontMetricsF(wordsFont).height();
-	const qreal top = backdrop.center().y() - (scoreHeight + wordsHeight) / 2;
-
 	painter.setPen(ink);
 	painter.setFont(scoreFont);
-	painter.drawText(QRectF(backdrop.left(), top, backdrop.width(), scoreHeight), Qt::AlignCenter, scoreText);
-	if (!scoreWords.isEmpty()) {
-		QColor soft = ink;
-		soft.setAlpha(190);
-		painter.setPen(soft);
-		painter.setFont(wordsFont);
-		painter.drawText(QRectF(backdrop.left(), top + scoreHeight - 2, backdrop.width(), wordsHeight), Qt::AlignCenter, scoreWords);
-	}
+	painter.drawText(backdrop, Qt::AlignCenter, scoreText);
 }

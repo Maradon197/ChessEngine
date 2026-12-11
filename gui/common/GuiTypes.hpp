@@ -88,6 +88,10 @@ constexpr int SEARCH_DEFAULTS_VERSION = 2;
 constexpr int MAX_CONTROL_DEPTH = MAX_SEARCH_DEPTH;
 constexpr int CONTROL_TRACK_DEPTH = 64;
 constexpr int DEFAULT_CONTROL_DEPTH = 2;
+//how strongly the tint shows, in percent of a full overlay, in steps of CONTROL_TINT_STEP_PERCENT
+constexpr int MIN_CONTROL_TINT_PERCENT = 10;
+constexpr int CONTROL_TINT_STEP_PERCENT = 10;
+constexpr int DEFAULT_CONTROL_TINT_PERCENT = 80;
 
 //own types so they can't be mixed up with Square and Move
 class Highlight {

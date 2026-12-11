@@ -54,6 +54,9 @@ private:
 	QSlider* controlSlider = nullptr;
 	QLabel* controlValue = nullptr;
 	int controlDepth = DEFAULT_CONTROL_DEPTH;
+	QSlider* tintSlider = nullptr;
+	QLabel* tintValue = nullptr;
+	int tintPercent = DEFAULT_CONTROL_TINT_PERCENT;
 	SearchStatusLine* searchStatus = nullptr;
 	QVariantAnimation* slide = nullptr;
 	qreal progress = 1;
