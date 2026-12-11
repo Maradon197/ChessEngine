@@ -196,6 +196,10 @@ QWidget* PlayView::getEngineSettings() const {
 	return engineSettings;
 }
 
+QWidget* PlayView::getNewGameButton() const {
+	return newGameButton;
+}
+
 EngineSearchLimit PlayView::getSearchLimit() const {
 	return searchSettings->getLimit();
 }

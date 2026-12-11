@@ -198,7 +198,7 @@ bool TutorialOverlay::eventFilter(QObject* watched, QEvent* event) {
 	if (watched == parentWidget() && event->type() == QEvent::Resize) {
 		setGeometry(parentWidget()->rect());
 		refresh();
-	} else if (watched == targetWidget.data()) {
+	} else if (watched == targetWidget.data() || targetAncestors.contains(qobject_cast<QWidget*>(watched))) {
 		switch (event->type()) {
 			case QEvent::Move:
 			case QEvent::Resize:
@@ -333,7 +333,13 @@ QRectF TutorialOverlay::getTargetRect() const {
 		const QRectF& fraction = lesson.customArea;
 		area = QRectF(fraction.x() * width(), fraction.y() * height(), fraction.width() * width(), fraction.height() * height());
 	} else if (targetWidget != nullptr && targetWidget->isVisible()) {
-		area = QRectF(QRect(targetWidget->mapTo(parentWidget(), QPoint(0, 0)), targetWidget->size()));	//the overlay covers the window from (0, 0)
+		//the overlay covers the window from (0, 0); a target inside a scroll area or a sliding panel is cut to what shows of it
+		QRect visible(targetWidget->mapTo(parentWidget(), QPoint(0, 0)), targetWidget->size());
+		for (QWidget* ancestor = targetWidget->parentWidget(); ancestor != nullptr && ancestor != parentWidget();
+			ancestor = ancestor->parentWidget()) {
+			visible &= QRect(ancestor->mapTo(parentWidget(), QPoint(0, 0)), ancestor->size());
+		}
+		area = QRectF(visible);
 	} else {
 		return {};
 	}
@@ -367,8 +373,19 @@ void TutorialOverlay::watch(QWidget* widget) {
 	if (targetWidget != nullptr) {
 		targetWidget->removeEventFilter(this);
 	}
+	for (const QPointer<QWidget>& ancestor : std::as_const(targetAncestors)) {
+		if (ancestor != nullptr) {
+			ancestor->removeEventFilter(this);
+		}
+	}
+	targetAncestors.clear();
 	targetWidget = widget;
 	if (widget != nullptr) {
 		widget->installEventFilter(this);
+		for (QWidget* ancestor = widget->parentWidget(); ancestor != nullptr && ancestor != parentWidget();
+			ancestor = ancestor->parentWidget()) {
+			ancestor->installEventFilter(this);
+			targetAncestors.append(ancestor);
+		}
 	}
 }

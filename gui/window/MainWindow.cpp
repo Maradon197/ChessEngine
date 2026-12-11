@@ -336,6 +336,7 @@ void MainWindow::startTutorial() {
 	moveTree->endNavigation();
 	viewBeforeTutorial = viewMode;
 	sidebarBeforeTutorial = sidebar->isShown();
+	gameListBeforeTutorial = gameList->isExpanded();
 	playView->setDialogsSuppressed(true);	//the setup card would cover what the tutorial points at
 	tutorial->start();
 	updateKeyScope();
@@ -347,24 +348,40 @@ QWidget* MainWindow::getTutorialTarget(TutorialTarget target) const {
 		case TutorialTarget::TOOLBAR: return toolBar;
 		case TutorialTarget::MODE_SWITCH: return modeSwitch;
 		case TutorialTarget::ENGINE_SETTINGS: return playView->getEngineSettings();
+		case TutorialTarget::NEW_GAME_BUTTON: return playView->getNewGameButton();
+		case TutorialTarget::GAME_LIST: return gameList;
 		case TutorialTarget::EVAL_SIDEBAR: return sidebar;
+		case TutorialTarget::SCORE_CARD: return sidebar->getScoreCard();
+		case TutorialTarget::CRITERIA_CARD: return sidebar->getCriteriaCard();
+		case TutorialTarget::DISPLAY_SETTINGS: return sidebar->getDisplaySettings();
+		case TutorialTarget::ANALYSIS_ENGINE: return sidebar->getEngineSettings();
+		case TutorialTarget::EXPLANATION_CARD: return sidebar->getExplanationCard();
 		case TutorialTarget::PRINCIPLE_DRAWER: return principleDrawer;
 		case TutorialTarget::TUTORIAL_BUTTON: return tutorialButton;
 		default: return nullptr;
 	}
 }
 
-//every lesson brings its view, and the drawer or the sidebar when it is about them
+//every lesson brings its view, and the drawer, the sidebar or the game list when it is about them
 void MainWindow::enterTutorialLesson(const TutorialLesson& lesson) {
 	setViewMode(lesson.view);	//closes the drawer when the view changes
 	principleDrawer->setOpen(lesson.target == TutorialTarget::PRINCIPLE_DRAWER);
-	sidebar->setShown(sidebarBeforeTutorial || lesson.target == TutorialTarget::EVAL_SIDEBAR);
+	const TutorialTarget target = lesson.target;
+	const bool sidebarPart = target == TutorialTarget::SCORE_CARD || target == TutorialTarget::CRITERIA_CARD
+		|| target == TutorialTarget::DISPLAY_SETTINGS || target == TutorialTarget::ANALYSIS_ENGINE
+		|| target == TutorialTarget::EXPLANATION_CARD;
+	sidebar->setShown(sidebarBeforeTutorial || target == TutorialTarget::EVAL_SIDEBAR || sidebarPart);
+	if (sidebarPart) {
+		sidebar->scrollTo(getTutorialTarget(target));
+	}
+	gameList->setExpanded(gameListBeforeTutorial || target == TutorialTarget::GAME_LIST);
 	updateKeyScope();
 }
 
 void MainWindow::endTutorial() {
 	principleDrawer->setOpen(false);
 	sidebar->setShown(sidebarBeforeTutorial);
+	gameList->setExpanded(gameListBeforeTutorial);
 	setViewMode(viewBeforeTutorial);
 	playView->setDialogsSuppressed(false);
 	updateKeyScope();

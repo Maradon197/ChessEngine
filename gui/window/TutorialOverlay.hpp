@@ -4,6 +4,7 @@
 #include <functional>
 #include <vector>
 
+#include <QList>
 #include <QMargins>
 #include <QPointer>
 #include <QRectF>
@@ -25,7 +26,14 @@ enum class TutorialTarget {
 	TOOLBAR,
 	MODE_SWITCH,		//"Analysis | Play"
 	ENGINE_SETTINGS,	//play view: the depth slider
+	NEW_GAME_BUTTON,	//play view: "New game"
+	GAME_LIST,			//analysis view: the saved games, expanded for the lesson
 	EVAL_SIDEBAR,		//analysis view: the evaluation column, shown for the lesson
+	SCORE_CARD,			//analysis view, sidebar: the overall score
+	CRITERIA_CARD,		//analysis view, sidebar: "Why", the score split into criteria
+	DISPLAY_SETTINGS,	//analysis view, sidebar: board control tint, tint strength, engine arrow
+	ANALYSIS_ENGINE,	//analysis view, sidebar: the analysis's own depth/time settings and search status
+	EXPLANATION_CARD,	//analysis view, sidebar: "Why this move"
 	PRINCIPLE_DRAWER,	//analysis view: opened for the lesson
 	TUTORIAL_BUTTON
 };
@@ -86,6 +94,7 @@ private:
 	bool running = false;
 
 	QPointer<QWidget> targetWidget;	//its moves and resizes move the hole
+	QList<QPointer<QWidget>> targetAncestors;	//so do its parents' (sliding sidebar, scrolling column)
 	QRectF hole;				//as painted
 	QRectF holeFrom;			//hole when the lesson changed
 	qreal holeProgress = 1;

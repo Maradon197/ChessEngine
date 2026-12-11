@@ -115,6 +115,7 @@ private:
 	bool maximizedBeforeFocus = false;
 	ViewMode viewBeforeTutorial = ViewMode::ANALYSIS;	//the tutorial switches around, afterwards everything goes back
 	bool sidebarBeforeTutorial = true;
+	bool gameListBeforeTutorial = true;
 };
 
 #endif

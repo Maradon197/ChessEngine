@@ -100,7 +100,7 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	};
 
 	//display: the board control tint (how far down the engine's best line, how strong) and the engine's arrow
-	auto* displaySettings = new QWidget(column);
+	displaySettings = new QWidget(column);
 	auto* displayLayout = new QVBoxLayout(displaySettings);
 	displayLayout->setContentsMargins(0, 0, 0, 0);
 	displayLayout->setSpacing(4);
@@ -159,7 +159,7 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	displayLayout->addWidget(engineArrow);
 
 	//engine: how deep the engine analyses, like the play view's setting but its own, and how far it has got
-	auto* engineSettings = new QWidget(column);
+	engineSettings = new QWidget(column);
 	auto* engineLayout = new QVBoxLayout(engineSettings);
 	engineLayout->setContentsMargins(0, 0, 0, 0);
 	engineLayout->setSpacing(4);
@@ -182,13 +182,16 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 
 	//the score first, then why, the display and engine settings, and at the bottom why the arrow's move:
 	//it changes size while the engine searches, down there it doesn't push anything else around
-	layout->addWidget(new EvalScoreWidget(doorman, column));
-	layout->addWidget(new EvalCriteriaWidget(doorman, column));
+	scoreCard = new EvalScoreWidget(doorman, column);
+	layout->addWidget(scoreCard);
+	criteriaCard = new EvalCriteriaWidget(doorman, column);
+	layout->addWidget(criteriaCard);
 	layout->addSpacing(4);
 	layout->addWidget(displaySettings);
 	layout->addSpacing(6);
 	layout->addWidget(engineSettings);
-	layout->addWidget(new MoveExplanationWidget(doorman, column));
+	explanationCard = new MoveExplanationWidget(doorman, column);
+	layout->addWidget(explanationCard);
 	layout->addStretch(1);
 
 	content = new QScrollArea(this);
@@ -277,4 +280,30 @@ void AnalysisSidebar::applyProgress() {
 	setFixedWidth(visibleWidth);
 	setVisible(visibleWidth > 0);
 	content->setGeometry(visibleWidth - SIDEBAR_WIDTH, 0, SIDEBAR_WIDTH, height());
+}
+
+QWidget* AnalysisSidebar::getScoreCard() const {
+	return scoreCard;
+}
+
+QWidget* AnalysisSidebar::getCriteriaCard() const {
+	return criteriaCard;
+}
+
+QWidget* AnalysisSidebar::getDisplaySettings() const {
+	return displaySettings;
+}
+
+QWidget* AnalysisSidebar::getEngineSettings() const {
+	return engineSettings;
+}
+
+QWidget* AnalysisSidebar::getExplanationCard() const {
+	return explanationCard;
+}
+
+void AnalysisSidebar::scrollTo(QWidget* part) {
+	if (part != nullptr) {
+		content->ensureWidgetVisible(part, 0, 0);
+	}
 }

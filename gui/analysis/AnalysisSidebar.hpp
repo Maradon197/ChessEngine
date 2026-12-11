@@ -35,6 +35,14 @@ public:
 	void setSearchStatusShown(bool shown);	//the small search status, while the search window is closed
 	void setEngineThinking(bool thinking);	//the engine analyses: "Move now" works
 
+	//the sidebar's parts, the tutorial points at them
+	QWidget* getScoreCard() const;
+	QWidget* getCriteriaCard() const;
+	QWidget* getDisplaySettings() const;
+	QWidget* getEngineSettings() const;
+	QWidget* getExplanationCard() const;
+	void scrollTo(QWidget* part);	//scrolls the column so the part shows
+
 signals:
 	void searchLimitChanged(const EngineSearchLimit& limit);
 	void quiescenceDepthChanged(int depth);
@@ -49,6 +57,11 @@ private:
 	void applyProgress();
 
 	QScrollArea* content = nullptr;
+	QWidget* scoreCard = nullptr;
+	QWidget* criteriaCard = nullptr;
+	QWidget* displaySettings = nullptr;
+	QWidget* engineSettings = nullptr;
+	QWidget* explanationCard = nullptr;
 	SearchSettingsWidget* searchSettings = nullptr;
 	QCheckBox* engineArrow = nullptr;
 	QSlider* controlSlider = nullptr;

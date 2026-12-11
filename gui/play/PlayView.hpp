@@ -37,6 +37,7 @@ public:
 	void setFocusMode(bool focus);	//the window goes fullscreen, this view hides its extras
 
 	QWidget* getEngineSettings() const;	//the tutorial points at it
+	QWidget* getNewGameButton() const;	//this one too
 	EngineSearchLimit getSearchLimit() const;	//how deep or how long the engine thinks about its moves
 	int getQuiescenceDepth() const;	//plies of captures behind the horizon, 0 = off
 
