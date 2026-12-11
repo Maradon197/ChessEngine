@@ -9,8 +9,8 @@
 
 #include "ComponentFunctions.hpp"
 
-std::array<float, size_t(ComponentId::COUNT)> evaluateAllScores(const EvalContext& ctx);
-std::array<ComponentInfo, size_t(ComponentId::COUNT)> evaluateAllScoresWithEvidence(const EvalContext& ctx);
+std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScores(const EvalContext& ctx);
+std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScoresWithEvidence(const EvalContext& ctx);
 
 inline constexpr std::array COMPONENTS = {
     //Order must match ComponentId in EngineTypes.hpp

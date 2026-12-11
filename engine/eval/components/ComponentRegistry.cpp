@@ -10,7 +10,7 @@ namespace { //This looks like unnecessary overhead, but I believe it may come in
         return COMPONENTS[component_index].calculateScore(ctx);
     }
 
-    inline Bitboard gatherEvidence(const EvalContext& ctx, std::size_t component_index) {
+    inline EvidenceBitboards gatherEvidence(const EvalContext& ctx, std::size_t component_index) {
         return COMPONENTS[component_index].gatherEvidence(ctx);
     }
 }
@@ -19,7 +19,7 @@ std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScores (const
     std::array<ComponentResult, size_t(ComponentId::COUNT)> results{};
 
     for(std::size_t i = 0; i < static_cast<std::size_t>(ComponentId::COUNT); ++i) {
-        results[i].score = evaluateScore(ctx, i);
+		results[i].score = { evaluateScore(ctx, i) };
     }
 
     return results;
