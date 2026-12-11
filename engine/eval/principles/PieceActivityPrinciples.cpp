@@ -3,33 +3,29 @@
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
 
-namespace {
-	//private helpers! Hidden from other classes
-}
-
 
 namespace principles {
-	float outpostSquares(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float outpostSquares(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float knightReroutes(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float knightReroutes(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float bishopQueenBatteries(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float bishopQueenBatteries(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float createPins(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float createPins(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float rooksOnOpenFiles(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float rooksOnOpenFiles(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float rooksOnSemiOpenFiles(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float rooksOnSemiOpenFiles(const EvalContext&) {
+		return 0.0f;
 	}
 }

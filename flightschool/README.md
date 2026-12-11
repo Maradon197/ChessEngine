@@ -54,7 +54,8 @@ GUI and the command line if you want one history (`--out`).
 | | Colour symmetry | Mirrored position with colours swapped scores the same |
 | | Sanity | Material expectations, scores of the library positions |
 | | Principles | Which principles are implemented, their value range and cost |
-| Search | Depth and time | Time and nodes per depth until the time cap |
+| Search | Depth and time | Time to depth (columns, log scale), nodes per iteration and search speed of one iterative deepening search per position |
+| | Iterations | What the deepening costs: time of the earlier iterations, time lost to the iteration the cap cuts off, how the best move develops from depth to depth |
 | | Move ordering | First-move cutoff rate, moves tried until a cutoff (at depth 5) |
 | | Tree shape | Effective branching factor, quiescence share, seldepth |
 | | Where time goes | Modelled split: evaluation, move ordering, pseudo-legal generation, slider attacks, check tests, make/unmake, draw checks, the probe itself, rest |
@@ -66,8 +67,13 @@ GUI and the command line if you want one history (`--out`).
 
 No engine code was changed for this. The searcher already reports every move it enters and leaves through
 `SearchObserver`; Flight School's `SearchProbe` (Internal.cpp) counts nodes, evaluations, cutoffs and their move
-index from that. `searchPosition` can't be stopped yet, so the probe is also the time limit: it throws out of
-`enterNode` once the cap has passed, which unwinds the search, and that Searcher is thrown away.
+index from that.
+
+Every search runs open-ended (`SearchLimits::ITERATIVE_DEEPENING`, with the cap as the engine's own time limit),
+because only then does the engine report all its iterations (`beginIteration`); a fixed depth would hide every
+iteration but the last. The probe records each iteration on its own and enforces the depth limit: when the iteration
+after it begins, it sets the searcher's stop flag. Cancelling sets the same flag. So each benchmark position gets
+exactly one search, like the engine thinks in a game, and time, nodes and speed all come from that one search.
 
 The time split multiplies counted calls with the cost per call measured on each position. Slider attacks are the
 rook and bishop lookups of move generation and of the check tests (move ordering keeps its own). Move ordering only

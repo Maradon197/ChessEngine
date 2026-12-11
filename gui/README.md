@@ -1,5 +1,17 @@
 # GUI – using the Doorman
 
+Folders (each is an include directory, headers are included by name alone):
+
+| Folder      | What lives there                                                                 |
+|-------------|----------------------------------------------------------------------------------|
+| `common/`   | `Doorman`, shared types (`GuiTypes`, `MoveBits`), theme colours, key bindings    |
+| `board/`    | the board, its board-control tint (`ControlField`), the move tree overlay        |
+| `analysis/` | the analysis sidebar and its cards: score, criteria, "why this move", principles |
+| `search/`   | search recording, the search window and its tree, depth bar, search settings     |
+| `play/`     | the play view and its new-game / game-over card                                  |
+| `games/`    | saved games: the library on disk and the game list sidebar                       |
+| `window/`   | main window, toolbar, view switch, tutorial, Flight School launcher              |
+
 `Doorman` is the only object the rest of the project talks to. Widgets register themselves with it; nothing touches a widget directly. `app/main.cpp` shows the complete wiring with the core:
 
 ```cpp
@@ -18,8 +30,9 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 | Area        | Functions                                                                                                                                                |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Board       | `setPosition`, `playMove(move, label)`, `setLegalMoves`, `clearLegalMoves`, `setLastMove`, `clearLastMove`, `setBoardOrientation`, `setBoardInteractive` |
-| Annotations | `setUserHighlights/Arrows`, `clearUserAnnotations`, `setEngineHighlights/Arrows`, `clearEngineAnnotations`                                               |
+| Annotations | `setUserHighlights/Arrows`, `clearUserAnnotations`, `setEngineHighlights/Arrows`, `setEngineGhosts` (faint pieces yet to come, faded ones about to go), `clearEngineAnnotations`                                               |
 | Evaluation  | `setOverallCentipawns`, `setOverallMate`, `clearOverallEval`, `setCriterion(EvalCriterion, -3..3)`, `clearCriteria`                                      |
+| Explanation | `setMoveExplanations(list)`, `clearMoveExplanations`, `clearExplanationPick` – "why this move" card: up to 3 principles for and 2 against each explained move, or a hint |
 | Move tree   | `setTreeOrigin`, `addTreeNode(parent, move, position, label)` → id, `removeTreeNode`, `clearTree`, `setCurrentTreeNode`                                  |
 | Principles  | `setPrinciples(list)`, `setPrincipleEnabled(title, enabled)`, `setPrincipleUseful(title, useful)`, `setPrincipleProblems(texts)`                       |
 | Appearance  | `setThemeMode`, `setColor(ColorRole, 0xAARRGGBB)`, `resetColors`                                                                                         |
@@ -35,6 +48,7 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 | `treeNodeSelected(NodeId, Position)`            | User went to another move (M overlay or ←/→). The board already shows that position.                                                                                     |
 | `principleEnabledChanged(title, bool)`        | User switched a principle on or off in the principle drawer (Ctrl+Space). `getPrinciples()` always returns the current choice.                                         |
 | `principlesRefreshRequested()`                | User pressed Refresh in the principle drawer: reload the principle file and pass it to `setPrinciples`.                                                                |
+| `explanationPicked(ExplanationPick)`         | User clicked a principle row of the "why this move" card (move 0: clicked the picked one again). Show what it is about with the engine annotations. |
 | `engineMoveRequested(Position)`               | Play view: after a move (or on entering it) the engine's side is to move. Answer with the engine's move the same way as a user move. Nothing answers yet.               |
 
 
@@ -46,6 +60,9 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 - `setPosition`/`playMove`/selecting a node clear the legal moves; send the new list afterwards.
 - Labels: pass SAN to `playMove`/`addTreeNode`; without a label the tree shows coordinates (`e2e4`).
 - `Highlight` and `Arrow` are distinct types; convert with `toSquare()` / `toMove()` (an arrow keeps only from/to bits).
+- Right-click highlights a square, right-drag draws an arrow; shift + right-drag moves the piece as a ghost instead: a see-through copy on the target square (colour role "My ghost pieces", blue by default) with the original barely visible and a piece it lands on hidden (ghosts from empty squares stay arrows). A left click clears highlights, arrows and ghosts. Both kinds count as drawn moves for the analysis (`getUserArrows`). Above and below the board, each side's strip shows the opponent's pieces it has taken and "+n" for the side ahead in material.
+- Premoves (play view, `Doorman::setPremoveSide`): while the engine thinks, left-dragging or clicking the user's own pieces sets one premove (colour role "Premove"), a left click elsewhere drops it. Once the engine's move lands the core takes it (`takePremove`), loads the legal moves of its square and tries it (`playPremove`), a promotion asks for the piece then. Before the engine's move lands its piece's square flashes briefly (`flashSquare`).
+- Board control (analysis): `setSquareValues` feeds a grayscale field (`ControlField`) that is laid over the squares as a tint while `setControlTintShown` is on; the sidebar slider picks how many plies down the engine's best line it looks (0 = off, last step = to the line's end). A second slider sets its strength (`setControlTintStrength`); both sit in the sidebar's Display section, apart from the Engine section's search settings. The overall score has its own card at the top of the sidebar (`EvalScoreWidget`).
 - Node ids are assigned by the Doorman; `ROOT_NODE` (0) is the start position.
 - Promotion picker: appears only if the legal list holds several promotion moves for the dropped square.
 - New game: `clearTree()` then `setPosition(start)`.

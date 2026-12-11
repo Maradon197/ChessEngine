@@ -15,21 +15,18 @@ EvalValue Evaluator::overallScore(const Position& pos) {
 }
 
 namespace {
-	constexpr int MATERIAL[6] = { 100, 320, 330, 500, 900, 0 };
 
 	//piece-square tables from White's view (row 1 = rank 1). 
 	//Value source: Trust me bro (I came up with these)
 	//...
-	//...
 	//You should most definately not trust me
 	//Note: this underestimates pawns about to promote (solve through search tho?)
-	//		and it loves pushing g- and b pawns way too much
 	constexpr int PAWN_PST[64] = {
 		   0,   0,   0,   0,   0,   0,   0,   0,
 		   5,   5,   5,   0,   0,   5,   5,   5,
-		   0,   0,   5,  10,  10,   5,   0,   0,
-		  20,  20,  30,  35,  35,  30,  20,  20,
-		  25,  25,  25,  30,  30,  25,  25,  25,
+		   5,   5,   0,  10,  10,   0,   5,   5,
+		  20,  10,  30,  35,  35,  30,  10,  20,
+		  25,  20,  25,  30,  30,  25,  20,  25,
 		  30,  30,  40,  40,  40,  40,  30,  30,
 		  40,  50,  50,  50,  50,  50,  50,  40,
 		   0,   0,   0,   0,   0,   0,   0,   0 };

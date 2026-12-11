@@ -44,24 +44,44 @@ CheckResult checkTactics(Context& context) {
 			}
 		}
 
+		//one iterative deepening search, every iteration is one depth of the table; it stops once the right move
+		//came and held for one more depth (and the expected depth is reached)
 		std::string choices;
 		int solvedAt = 0;
-		double solvedMs = 0, spentMs = 0;
+		double solvedMs = 0;
 		bool finalRight = false, anyCompleted = false;
-		const int lastDepth = std::min(context.options.maxSearchDepth, tactic.stretch ? context.options.maxSearchDepth : tactic.expectedDepth + 2);
-		for (int depth = 1; depth <= lastDepth; ++depth) {
-			context.report(std::string(tactic.name) + ", depth " + std::to_string(depth));
-			const SearchRun run = runSearch(board, depth, context.options.quiescenceDepth, context.options.searchTimeCapMs, context.options.cancel);
-			spentMs += run.ms;
-			if (!run.completed) { choices += " · d" + std::to_string(depth) + " timeout"; break; }
+		const auto isRight = [&](const IterationRecord& iteration) {
+			const std::string uci = fen::moveToUci(iteration.bestMove);
+			return (tactic.bestMoves.empty() || contains(tactic.bestMoves, uci)) && !contains(tactic.avoidMoves, uci) && iteration.bestMove != 0;
+		};
+		const auto take = [&](const IterationRecord& iteration) {	//one completed iteration, in depth order
 			anyCompleted = true;
-			const std::string uci = fen::moveToUci(run.bestMove);
-			const bool right = (tactic.bestMoves.empty() || contains(tactic.bestMoves, uci)) && !contains(tactic.avoidMoves, uci) && run.bestMove != 0;
-			choices += (choices.empty() ? "" : " · ") + std::string("d") + std::to_string(depth) + " " + san(board, run.bestMove) + (right ? " ✓" : "");
-			if (right && !finalRight) { solvedAt = depth; solvedMs = spentMs; }
+			const bool right = isRight(iteration);
+			choices += (choices.empty() ? "" : " · ") + std::string("d") + std::to_string(iteration.depth) + " " + san(board, iteration.bestMove) + (right ? " ✓" : "");
+			if (right && !finalRight) { solvedAt = iteration.depth; solvedMs = iteration.endMs; }
 			if (!right) solvedAt = 0;
 			finalRight = right;
-			if (finalRight && depth >= std::max(solvedAt + 1, 2) && depth >= tactic.expectedDepth) break;	//solved and confirmed one depth deeper
+		};
+		const int lastDepth = std::min(context.options.maxSearchDepth, tactic.stretch ? context.options.maxSearchDepth : tactic.expectedDepth + 2);
+		context.report(std::string(tactic.name));
+		int watched = 0;
+		bool watchedRight = false;
+		int watchedSolvedAt = 0;
+		const SearchRun run = runSearch(board, lastDepth, context.options.quiescenceDepth, context.options.searchTimeCapMs, context.options.cancel,
+			[&](const IterationRecord& done) {
+				//the same rule as take(), only to decide when to stop (take() runs over the result afterwards)
+				const bool right = isRight(done);
+				if (right && !watchedRight) watchedSolvedAt = done.depth;
+				if (!right) watchedSolvedAt = 0;
+				watchedRight = right;
+				watched = done.depth;
+				context.report(std::string(tactic.name) + ", depth " + std::to_string(done.depth + 1));
+				return !(watchedRight && watched >= std::max(watchedSolvedAt + 1, 2) && watched >= tactic.expectedDepth);
+			});
+		const double spentMs = run.ms;
+		for (const IterationRecord& iteration : run.iterations) {
+			if (iteration.completed) take(iteration);
+			else choices += " · d" + std::to_string(iteration.depth) + (run.cancelled ? " cancelled" : " timeout");
 		}
 		//a stretch position "solved" far above its real depth is luck (the eval happens to like the move), not insight
 		const bool lucky = anyCompleted && finalRight && tactic.stretch && solvedAt + 6 < tactic.expectedDepth;

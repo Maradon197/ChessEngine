@@ -10,14 +10,28 @@ add_library(ChessEngine STATIC
     eval/principles/PieceActivityPrinciples.cpp
     eval/principles/AttackPrinciples.cpp
     eval/principles/EndgamePrinciples.cpp
+    eval/components/ComponentFunctions.hpp
+    eval/components/ComponentRegistry.hpp           eval/components/ComponentRegistry.cpp
+    eval/components/KingComponents.cpp
+    eval/components/DevelopmentComponents.cpp
+    eval/components/InitiativeComponents.cpp
+    eval/components/SpaceComponents.cpp
+    eval/components/PawnComponents.cpp
+    eval/components/KnightComponents.cpp
+    eval/components/BishopComponents.cpp
+    eval/components/RookComponents.cpp
+    eval/components/GeometryComponents.cpp
+    eval/components/MiscComponents.cpp
     search/Searcher.hpp                             search/Searcher.cpp
+    search/TranspositionTable.cpp                   search/TranspositionTable.hpp
     search/SearchObserver.hpp
- "search/Searcher.cpp")
+ "search/Searcher.cpp" "search/TranspositionTable.cpp")
 
 target_include_directories(ChessEngine PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/eval
     ${CMAKE_CURRENT_SOURCE_DIR}/eval/principles
+    ${CMAKE_CURRENT_SOURCE_DIR}/eval/components
     ${CMAKE_CURRENT_SOURCE_DIR}/search
 )
 

@@ -31,7 +31,8 @@ namespace {
 			{ { "eval.sanity", "Evaluation", "Sanity", "Material and balance expectations, scores of the library positions" }, checkEvalSanity },
 			{ { "eval.principles", "Evaluation", "Principles", "Which principles are implemented, their range and cost" }, checkPrinciples },
 
-			{ { "search.depth", "Search", "Depth and time", "Time and nodes per depth until the time cap" }, checkSearchDepth },
+			{ { "search.depth", "Search", "Depth and time", "Time to depth, nodes per iteration and speed of one iterative deepening search per position" }, checkSearchDepth },
+			{ { "search.iterations", "Search", "Iterations", "What the iterative deepening costs: earlier iterations, the cut-off one, how the best move develops" }, checkIterations },
 			{ { "search.ordering", "Search", "Move ordering", "How often the first move causes the cutoff, moves tried until a cutoff" }, checkMoveOrdering },
 			{ { "search.tree", "Search", "Tree shape", "Effective branching factor, quiescence share, seldepth" }, checkTreeShape },
 			{ { "search.split", "Search", "Where time goes", "Modelled split of search time into evaluation, move generation, make/unmake and the rest" }, checkTimeSplit },
@@ -79,7 +80,7 @@ const std::vector<CheckInfo>& listChecks() {
 }
 
 const std::set<std::string>& quickChecks() {
-	static const std::set<std::string> ids = { "movegen.perft", "movegen.speed", "search.ordering", "search.tree", "search.split" };
+	static const std::set<std::string> ids = { "movegen.perft", "movegen.speed", "search.ordering", "search.tree", "search.split", "search.iterations" };
 	return ids;
 }
 
@@ -131,10 +132,6 @@ RunOutput run(const Options& options) {
 				result = CheckResult{};
 				result.status = Status::FAIL;
 				result.summary = std::string("crashed: ") + error.what();
-			} catch (const SearchAborted&) {
-				result = CheckResult{};
-				result.status = Status::SKIPPED;
-				result.summary = "cancelled";
 			}
 			result.seconds = millisecondsSince(checkStart) / 1000;
 		}

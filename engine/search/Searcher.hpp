@@ -16,14 +16,18 @@
 //	 when *you* are reading the code and not me.)
 //	Enjoy!
 
+#include <optional>
+#include <algorithm>
+#include <atomic>
+#include <vector>
+#include <chrono>
 
 #include "EngineTypes.hpp"
 #include "DataTypes.hpp"
 #include "BoardState.hpp"
 #include "LegalMoveGenerator.hpp"
 #include "Evaluator.hpp"
-#include <optional>
-#include <algorithm>
+#include "TranspositionTable.hpp"
 
 class SearchObserver;
 
@@ -43,12 +47,11 @@ struct SearchLimits {
 	uint64_t maxNodes = NO_SEARCH_NODE_LIMIT;
 
 	static constexpr int MAX_QUIESCENCE_DEPTH = MAX_DEPTH;
-	static constexpr int DEFAULT_QUIESCENCE_DEPTH = 6;
+	static constexpr int DEFAULT_QUIESCENCE_DEPTH = 3;
 	static constexpr EvalValue NOISY_MOVE_MINIMUM_DELTA = 0.51f;
 };
 
 
-//To be passed down recursive search calls
 struct SearchInfo {
 	int remainingDepth;
 	int currentDepth;
@@ -58,33 +61,68 @@ struct SearchInfo {
 	std::optional<EvalValue> quiescenceEval;
 };
 
-//to be returned
 struct SearchResult {
-	Move bestMove;
-	EvalValue evaluation;
-	int calculatedDepth;
-	//to be added to this: probably lots
+	Move bestMove = 0;
+	EvalValue evaluation = SearchLimits::MINUS_INFINITY;
+	int calculatedDepth = 0;
+	std::vector<Move> previousPrincipalVariation;
 };
 
 class Searcher {
 private:
-	int moveOrderScore(Move m, const Position& pos);
-	void orderMoves(MoveList& list, const Position& pos);
-	bool stopSearchFlag;
-	SearchObserver* observer = nullptr;	//optional, see SearchObserver.hpp
-	int maxQuiescenceDepth = SearchLimits::DEFAULT_QUIESCENCE_DEPTH;	//plies of captures after the horizon, 0 = off
+	//ply: for the killer moves, NO_KILLER_PLY where there are none (quiescence)
+	int moveOrderScore(Move m, const Position& pos, int ply);
+	void orderMoves(MoveList& list, const Position& pos, int ply);
+	void rememberQuietCutoff(Move m, int ply, int remaining_depth, Color side);
+
+	bool shouldStop();
+	void storePv(int ply, Move m);
+	bool searchRootIteration(MoveList& root_moves, EvalValue root_scores[], int depth, SearchResult& out);
+
+	std::atomic<bool> stopSearchFlag{ false };	//from outside (GUI thread): stays set until clearStopSearchFlag()
+	bool stopped = false;						
+	static constexpr int MAX_PLIES = SearchLimits::MAX_DEPTH + 1;
+	Move pvTable[MAX_PLIES][MAX_PLIES] = {};		//TODO: proper hashing so this monster can go
+	int pvLength[MAX_PLIES] = {};
+	Move previousPv[MAX_PLIES] = {};
+
+	int previousPvLength = 0;
+	bool followingPv = false;
+
+	//quiet moves that caused a beta cutoff, two per ply: sibling positions tend to get refuted by the same move
+	Move killerMoves[MAX_PLIES][2] = {};
+	//[side][from][to]: how much a quiet move caused cutoffs in this search, weighted by remaining depth squared
+	int historyScores[2][64][64] = {};
+
+	TranspositionTable tt;
+
+	std::chrono::steady_clock::time_point deadline;
+	bool hasDeadline = false;
+	uint64_t nodeCount = 0;
+
+	SearchObserver* observer = nullptr;
+	int maxQuiescenceDepth = SearchLimits::DEFAULT_QUIESCENCE_DEPTH;
 	SearchLimits limits;
 	BoardState board;
 	LegalMoveGenerator generator;
 	Evaluator evaluator;
 	EvalValue recursiveSearch(SearchInfo current_info);
 	EvalValue quiescenceRecursiveSearch(SearchInfo current_info);
+	EvalValue searchChild(const SearchInfo& parent, bool first_move, int reduction);	//PVS + LMR around recursiveSearch
 
 public:
+	//stopping from another thread: the running search returns its best result so far as soon as possible,
+	//and every later searchPosition stops right away too, until the flag is cleared again
 	void setStopSearchFlag();
-	void setObserver(SearchObserver* new_observer) { observer = new_observer; }	//nullptr: nobody watches; only set while not searching
+	void clearStopSearchFlag() { stopSearchFlag.store(false); }		//before starting a search that may be stopped
+	bool isStopRequested() const { return stopSearchFlag.load(std::memory_order_relaxed); }
+	bool wasStopped() const { return stopped; }						//the last searchPosition ended early (flag or time)
+
+	void setObserver(SearchObserver* new_observer) { observer = new_observer; }
 	void setMaxQuiescenceDepth(int depth) { maxQuiescenceDepth = std::clamp(depth, 0, SearchLimits::MAX_QUIESCENCE_DEPTH); }	//only set while not searching
-	SearchResult searchPosition(BoardState& board, LegalMoveGenerator& gen, 
+	//depth: plies, or SearchLimits::ITERATIVE_DEEPENING to go on until stopped (max_time_ms or the flag)
+	//max_time_ms: SearchLimits::NO_SEARCH_TIME_LIMIT or a time budget, the result is the deepest one found in time
+	SearchResult searchPosition(BoardState& board, LegalMoveGenerator& gen,
 		Evaluator& eval, int depth, int64_t max_time_ms);
 };
 

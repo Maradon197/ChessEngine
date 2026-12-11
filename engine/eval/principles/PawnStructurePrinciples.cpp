@@ -3,41 +3,37 @@
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
 
-namespace {
-	//private helpers! Hidden from other classes
-}
-
 
 namespace principles {
-	float strongPawnChains(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float strongPawnChains(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float avoidUninfluentialDoubledPawns(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float avoidUninfluentialDoubledPawns(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float allowInfluentialDoubledPawns(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float allowInfluentialDoubledPawns(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float pawnBreaks(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float pawnBreaks(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float attackBackwardsPawns(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float attackBackwardsPawns(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float blockIsolatedPawns(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float blockIsolatedPawns(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float keepKingFilesClosed(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float keepKingFilesClosed(const EvalContext&) {
+		return 0.0f;
 	}
 
-	float createKingLuft(const EvalContext& ctx) {
-		return 0.0f; //TODO
+	float createKingLuft(const EvalContext&) {
+		return 0.0f;
 	}
 }

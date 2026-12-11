@@ -7,6 +7,7 @@ add_library(ChessCore STATIC
     PseudoLegalMoveGenerator.hpp PseudoLegalMoveGenerator.cpp
     LegalMoveGenerator.hpp      LegalMoveGenerator.cpp
     IOHandler.hpp               IOHandler.cpp
+    Zobrist.hpp                 Zobrist.cpp
     DebugTestStuff.hpp          DebugTestStuff.cpp
 )
 

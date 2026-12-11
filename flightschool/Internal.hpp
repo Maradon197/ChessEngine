@@ -51,9 +51,11 @@ std::vector<Position> randomPositions(int games, int maxPlies, unsigned seed);
 
 //---------------------------------------------------------------- search probe
 //Watches a search through the SearchObserver hook (no engine changes needed) and counts what happens.
-//It is also the time limit: the searcher can't be stopped yet, so the probe throws SearchAborted out of
-//enterNode once the deadline passes, that unwinds the whole search (the Searcher is thrown away afterwards)
-struct SearchAborted {};
+//
+//Every search runs open-ended (SearchLimits::ITERATIVE_DEEPENING with the cap as the engine's own time limit), so the
+//engine reports every iteration of its iterative deepening with beginIteration, not only the last one. A depth limit
+//is the probe's job: when the iteration after it begins, the probe sets the searcher's stop flag and ignores the rest
+//(the stopped iteration ends at its first node, nothing of it is searched). Cancelling works the same way.
 
 struct ProbeStats {
 	std::uint64_t mainNodes = 0;		//moves entered above the horizon (remaining depth >= 0 after the move)
@@ -70,42 +72,81 @@ struct ProbeStats {
 	int rootBestIndex = 0;				//1-based position of the final best move in the root's search order
 
 	std::uint64_t totalNodes() const { return mainNodes + quiescenceNodes; }
+	ProbeStats& operator+=(const ProbeStats& other);	//sums the counters; selDepth: the deeper one; root numbers: other's
 };
+
+//one iteration of the iterative deepening: a full tree from the root to its depth
+struct IterationRecord {
+	int depth = 0;
+	bool completed = false;		//false: the cap or a cancel cut it off, its numbers only cover the part that was searched
+	double startMs = 0;			//since the search started
+	double endMs = 0;			//time to this depth, when completed
+	ProbeStats stats;			//this iteration alone
+	Move bestMove = 0;			//the best root move of this iteration (so far, if not completed)
+	EvalValue score = 0;
+	double ms() const { return endMs - startMs; }
+};
+
 
 class SearchProbe : public SearchObserver {
 public:
-	SearchProbe(int rootDepth, Clock::time_point deadline, std::atomic<bool>* cancel);
+	//searcher: the one being watched, its stop flag ends the search (nullptr: only counting, e.g. to time the probe)
+	//keepGoing: asked after every complete iteration below maxDepth, false stops there (empty: always go on)
+	SearchProbe(Searcher* searcher, int maxDepth, std::atomic<bool>* cancel, std::function<bool(const IterationRecord&)> keepGoing = {});
+	void beginIteration(int depth) override;
 	void enterNode(Move move, const SearchInfo& child_info) override;
 	void leaveNode(EvalValue score) override;
-	const ProbeStats& getStats() const { return stats; }
+	//after searchPosition returned: closes the iteration that was running (stopped: whether the searcher was)
+	void finish(bool stopped);
+
+	const std::vector<IterationRecord>& getIterations() const { return iterations; }
+	bool stoppedByProbe() const { return depthLimitHit; }	//the depth limit or keepGoing ended the search, not the cap
 
 private:
-	struct Frame { int remaining; std::uint64_t children; EvalValue childAlpha; };
+	void closeIteration(bool completed);
+	double now() const;
+
+	struct Frame { int remaining; std::uint64_t children; EvalValue childAlpha; Move move; };
 	std::vector<Frame> frames;
-	ProbeStats stats;
+	std::vector<IterationRecord> iterations;
+	IterationRecord current;
+	bool running = false;		//current is an open iteration
+	bool ignoring = false;		//the probe stopped the search: what still comes in is the stopped iteration's first node
+	bool depthLimitHit = false;
 	EvalValue rootBest = -1e9f;
-	Clock::time_point deadline;
+	Searcher* searcher;
+	int maxDepth;
 	std::atomic<bool>* cancel;
-	std::uint32_t untilClockCheck = 1;
+	std::function<bool(const IterationRecord&)> keepGoing;
+	Clock::time_point start;
+	std::uint32_t untilCancelCheck = 2048;
 };
 
+//one search with a fresh Searcher, as iterative deepening up to maxDepth, at most capMs long
 struct SearchRun {
-	int depth = 0;
-	bool completed = false;
+	int maxDepth = 0;
+	bool completed = false;		//reached maxDepth (or a forced mate, or keepGoing said enough) within the cap
 	bool cancelled = false;
-	double ms = 0;
-	Move bestMove = 0;
+	bool timedOut = false;		//the cap stopped it, iterations.back() is the unfinished one
+	double ms = 0;				//the whole search
+	Move bestMove = 0;			//what the engine answered (after a timeout: possibly from the unfinished iteration)
 	EvalValue score = 0;
-	ProbeStats stats;
+	std::vector<IterationRecord> iterations;	//depth 1, 2, ...; only the last one can be incomplete
+
+	const IterationRecord* deepestComplete() const;	//nullptr: not even depth 1 finished
+	const IterationRecord* completeAt(int depth) const;	//nullptr: not reached
+	const IterationRecord* unfinished() const;	//the iteration the cap cut off, nullptr if none
+	int depth() const { const IterationRecord* d = deepestComplete(); return d ? d->depth : 0; }
+	ProbeStats totalStats() const;	//every iteration, the unfinished one too
 };
 
-//one fixed-depth search with a fresh Searcher, aborted after capMs
-SearchRun runSearch(const BoardState& board, int depth, int quiescenceDepth, long long capMs, std::atomic<bool>* cancel);
+SearchRun runSearch(const BoardState& board, int maxDepth, int quiescenceDepth, long long capMs, std::atomic<bool>* cancel,
+	std::function<bool(const IterationRecord&)> keepGoing = {});
 
 //---------------------------------------------------------------- context
 struct SweepPosition {
 	const TestPosition* position = nullptr;
-	std::vector<SearchRun> runs;	//depth 1, 2, ... (the last one may be incomplete)
+	SearchRun run;	//one iterative deepening search up to the depth limit, within the cap
 	std::string stopReason;
 };
 
@@ -118,7 +159,7 @@ public:
 	void report(const std::string& message);	//progress text inside the current check
 	void beginCheck(int index, const std::string& title);
 
-	//iterative depth sweep over the benchmark positions, shared by the search checks, computed once
+	//one iterative deepening search per benchmark position, shared by the search checks, computed once
 	const std::vector<SweepPosition>& sweep();
 	double evalNanoseconds();	//average cost of one Evaluator::overallScore call, measured once
 
@@ -153,6 +194,7 @@ CheckResult checkMoveOrdering(Context&);
 CheckResult checkTreeShape(Context&);
 CheckResult checkTimeSplit(Context&);
 CheckResult checkDeterminism(Context&);
+CheckResult checkIterations(Context&);
 
 CheckResult checkTactics(Context&);
 CheckResult checkMateScores(Context&);

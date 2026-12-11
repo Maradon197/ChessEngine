@@ -1,8 +1,10 @@
 #ifndef INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP
 #define INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP
 
+#include <array>
 #include <cstdint>
 #include <string_view>
+#include <optional>
 
 #include "DataTypes.hpp"
 
@@ -106,13 +108,115 @@ enum class PrincipleId {
 	COUNT
 };
 
+//Same for this enum
+enum class ComponentId {
+//KING
+
+	//King safety
+	KING_HARASSERS,
+	KING_CENTRALITY,
+	PAWNS_IN_FRONT_OF_KING,
+	OPEN_FILES_AT_KING,
+	SEMI_OPEN_FILES_AT_KING,
+	KING_LUFT,
+	KING_CAN_CASTLE,
+
+	//Attack pressure
+	KING_ATTACKERS,
+	KING_DEFENDERS,
+	ATTACKER_DISTANCE,
+	ATTACKER_COORDINATION,
+	PAWN_STORM_STRENGTH,
+
+	//King as a piece
+	KING_PAWN_PROXIMITY,
+	KING_KEY_SQUARES_OCCUPANCY,
+
+//DEVELOPMENT
+
+	KNIGHTS_DEVELOPED,
+	BISHOPS_DEVELOPED,
+	CENTRAL_ROOKS,
+	QUEEN_EXPOSURE,
+
+//INITIATIVE
+
+	THREATS_MVV_LVA,
+	PAWN_HARASSMENT,
+	SAFE_CHECKS,
+
+//SPACE
+
+	CENTER_CONTROL,
+	LOCKED_CENTER,
+	BASE_CONTROL,
+
+//PAWNS
+
+	//Pawn structure
+	PAWN_CHAINS,
+	DOUBLED_PAWNS,
+	ISOLATED_PAWNS,
+	BACKWARDS_PAWNS,
+	PAWN_ISLANDS,
+	PASSED_PAWNS,
+	C_AND_D_PAWNS,
+	PRESSURE_ON_WEAKNESS,
+	OUTPOST_SQUARES,
+
+	//Pawn dynamics
+	PAWN_BREAKS,
+	PAWN_LEVERS,
+	PASS_CANDIDATES,
+	PASSED_PAWN_ADVANCEMENT,
+	PASSED_PAWN_PATH,
+	ROOKS_BEHIND_PASSED_PAWNS,
+	PASSED_PAWNS_ON_BAD_BISHOP_COLOR,
+
+//KNIGHTS
+
+	KNIGHTS_ON_OUTPOSTS,
+	KNIGHT_MOBILITY,
+
+//BISHOPS
+
+	FIANCHETTOED_BISHOPS,
+	GOOD_BAD_BISHOP,
+	BISHOP_PAIR,
+	OPPOSITE_COLOR_BISHOPS,
+	BISHOP_MOBILITY,
+
+//ROOKS
+
+	CONNECTED_ROOKS,
+	ROOK_ON_OPEN_FILE,
+	ROOK_ON_SEMI_OPEN_FILE,
+	ROOK_ON_SEVENTH,
+	LIFTED_ROOK,
+	ROOK_MOBILITY,
+
+//GEOMETRY
+
+	BLOCKADE_SQUARES,
+	PINS,
+	X_RAY_ATTACKS,
+	LONG_DIAGONALS,
+	BATTERIES,
+
+//MISC
+
+	RELATIVE_LEAD,
+
+	COUNT
+};
+
 
 constexpr PrincipleDifficulty getPrincipleDifficulty(int spotElo) {
 	return spotElo <= 600 ? PrincipleDifficulty::BEGINNER
 		: spotElo <= 1200 ? PrincipleDifficulty::INTERMEDIATE
 		: spotElo <= 1800 ? PrincipleDifficulty::ADVANCED
 		: PrincipleDifficulty::EXPERT;
-}
+};
 
 
 struct EvalContext {
@@ -137,6 +241,31 @@ struct PrincipleInfo {
 	GamePartFlags gamePart;			//empty = unset
 	PrincipleFocusFlags focus;		//empty = unset
 	PrincipleEvalFunction calculateScore = nullptr;
+};
+
+
+struct EvidenceBitboards {
+	Bitboard ownSquares = 0;
+	Bitboard enemySquares = 0;
+	MoveList ownMoves{};
+	MoveList enemyMoves{};
+};
+
+using ComponentEvalFunction = float (*)(const EvalContext&);
+using ComponentEvidenceFunction = EvidenceBitboards (*)(const EvalContext&);
+
+struct ComponentResult {
+	float score;
+	std::optional<EvidenceBitboards> evidence;
+};
+
+struct ComponentInfo {
+	ComponentId id = ComponentId::COUNT;
+
+	ComponentEvalFunction calculateScore = nullptr;
+	ComponentEvidenceFunction gatherEvidence = nullptr;
+
+	Bitboard scope = 0;	//idea: if nothing inside the scope changed (~ pos.totalOccupancy & scope), dont re-calc!
 };
 
 #endif //!INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP

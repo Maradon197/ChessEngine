@@ -8,6 +8,8 @@ class Evaluator {
 private:
 	//zobrist hashed position values?
 public:
+	static constexpr int MATERIAL[6] = { 100, 320, 330, 500, 900, 0 };	//centipawns by PieceType, the search uses them too
+
 	EvalValue overallScore(const Position& pos);
 	EvalValue weightedMaterial(const Position& pos);
 	EvalValue kingSafety(const Position& pos);

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -25,6 +26,7 @@
 #include "LegalMoveGenerator.hpp"
 #include "MoveBits.hpp"
 #include "MainWindow.hpp"
+#include "MoveExplainer.hpp"
 #include "MoveNotation.hpp"
 #include "RheaVersion.hpp"
 #include "TutorialOverlay.hpp"
@@ -60,7 +62,7 @@ struct ControlValues {
 };
 
 //placeholder: generate simple values for the eval square (piece value + weighted attacks)
-//blended along the engine's best line by showBestLineValues()
+//looked at further down the engine's best line by showBestLineValues()
 ControlValues computeControlValues(BoardState& board, LegalMoveGenerator& generator) {
 	constexpr float PIECE_VALUES[] = {2, 5, 6, 10, 18};
 	const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board
@@ -120,50 +122,52 @@ void showDemoValues(Doorman& doorman, BoardState& board, LegalMoveGenerator& gen
 	doorman.setSquareValues(control.values, control.balance);
 }
 
-//the board control map with the next plies of the engine's best line (quiescence captures included) mixed in, so a
-//piece that is about to be taken already fades out. Nothing is searched or evaluated for this: each position on the
-//line gets the same vector as the current one, the vectors are averaged with these weights, then drawn as usual
-//	PLY_WEIGHTS[k]		the position after k plies of the line, k = 0 is the one on the board
-//	QUIET_FACTOR		a later position counts this much less as long as no capture happened on the way there:
-//						quiet plans of the engine shouldn't repaint the board, exchanges should
-//	UNSETTLED_FACTOR	a position whose next move on the line is a capture is mid-exchange and counts this much less,
-//						the position after the capture takes over
-//e.g. QxQ with the recapture coming: the current map only keeps ~25%, the queen's area turns to the recapturing side
-//e.g. a quiet line: the current map keeps ~75%
-void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnapshot>& snapshot, const LegalMoveGenerator& generator) {
-	constexpr std::array<float, 4> PLY_WEIGHTS = {1.0f, 0.55f, 0.3f, 0.2f};
-	constexpr float QUIET_FACTOR = 0.35f;
-	constexpr float UNSETTLED_FACTOR = 0.35f;
-
+//the engine's best line in a search state, quiescence captures included
+std::vector<Move> getBestLine(const std::shared_ptr<const SearchSnapshot>& snapshot) {
 	const SearchTreeModel model(snapshot, nullptr);
 	std::vector<Move> line;
 	for (const std::vector<int>* part : {&model.getBestLine(), &model.getQuiescenceTail()}) {
 		for (int node : *part) {
-			if (line.size() + 1 < PLY_WEIGHTS.size()) {
-				line.push_back(model.getNode(node).move);
-			}
+			line.push_back(model.getNode(node).move);
 		}
 	}
+	return line;
+}
+
+//the board control tint for the position controlDepth plies down the engine's best line (quiescence captures included),
+//softly blended with the positions right before and after it so it doesn't jump with every ply; a line shorter than
+//controlDepth (or CONTROL_TRACK_DEPTH) shows its end. Nothing is searched or evaluated for this: each position on the
+//line gets the same vector as the current one, the vectors are averaged with these weights, then drawn as usual
+//	NEIGHBOUR_WEIGHT	the plies right before and after the chosen one, the chosen one counts 1
+//	UNSETTLED_FACTOR	a position whose next move on the line is a capture is mid-exchange and counts this much less,
+//						the position after the capture takes over
+//offset: plies of the line already played on the board (the user followed the engine's prediction), counted from there
+void showBestLineValues(Doorman& doorman, const std::shared_ptr<const SearchSnapshot>& snapshot, const LegalMoveGenerator& generator,
+	int controlDepth, int offset) {
+	constexpr float NEIGHBOUR_WEIGHT = 0.3f;
+	constexpr float UNSETTLED_FACTOR = 0.35f;
+
+	const std::vector<Move> line = getBestLine(snapshot);
+	const std::size_t center = std::min(static_cast<std::size_t>(std::max(offset, 0) + std::max(controlDepth, 0)), line.size());
+	const std::size_t first = center > 0 ? center - 1 : 0;
+	const std::size_t last = std::min(center + 1, line.size());
 
 	BoardState board = snapshot->root;
 	LegalMoveGenerator lineGenerator = generator;
 	ControlValues mixed;
 	float totalWeight = 0;
-	bool captured = false;	//a capture happened between the board and this position
-	for (std::size_t ply = 0; ply <= line.size(); ++ply) {
-		float weight = PLY_WEIGHTS[ply];
-		if (ply > 0 && !captured) weight *= QUIET_FACTOR;
-		if (ply < line.size() && moveBits::isCapture(line[ply])) weight *= UNSETTLED_FACTOR;
-
-		const ControlValues control = computeControlValues(board, lineGenerator);
-		for (std::size_t square = 0; square < control.values.size(); ++square) {
-			mixed.values[square] += weight * control.values[square];
+	for (std::size_t ply = 0; ply <= last; ++ply) {
+		if (ply >= first) {
+			float weight = ply == center ? 1.0f : NEIGHBOUR_WEIGHT;
+			if (ply < line.size() && moveBits::isCapture(line[ply])) weight *= UNSETTLED_FACTOR;
+			const ControlValues control = computeControlValues(board, lineGenerator);
+			for (std::size_t square = 0; square < control.values.size(); ++square) {
+				mixed.values[square] += weight * control.values[square];
+			}
+			mixed.balance += weight * control.balance;
+			totalWeight += weight;
 		}
-		mixed.balance += weight * control.balance;
-		totalWeight += weight;
-
-		if (ply < line.size()) {
-			captured = captured || moveBits::isCapture(line[ply]);
+		if (ply < line.size() && ply < last) {
 			board.makeMove(line[ply]);
 		}
 	}
@@ -209,10 +213,24 @@ void showSearchScore(Doorman& doorman, EvalValue score, Color sideToMove) {
 //analysis with arrows drawn: only the moves the user drew are searched, each from the position after it, one ply
 //less deep. The searcher can't restrict its root moves, so the root is done here; the recorder is told about it
 //like the searcher would, so the search window shows the same tree shape
-SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, BoardState board, LegalMoveGenerator generator,
-	Evaluator evaluator, int depth, const std::vector<Move>& candidates) {
+//deadline: a timed search's end, nullopt for none. @return: nullopt if stopped (time up or stop flag) before all
+//candidates were searched, the observer then didn't get the cut-off candidate's leaveNode
+std::optional<SearchResult> searchCandidatesToDepth(Searcher& searcher, SearchObserver& observer, BoardState& board,
+	LegalMoveGenerator& generator, Evaluator& evaluator, int depth, const std::vector<Move>& candidates,
+	std::optional<std::chrono::steady_clock::time_point> deadline) {
 	SearchResult best{0, SearchLimits::MINUS_INFINITY, depth};
 	for (Move move : candidates) {
+		std::int64_t timeMs = SearchLimits::NO_SEARCH_TIME_LIMIT;
+		if (deadline) {
+			const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(*deadline - std::chrono::steady_clock::now()).count();
+			if (left <= 0) {
+				return std::nullopt;
+			}
+			timeMs = left;
+		}
+		if (searcher.isStopRequested()) {
+			return std::nullopt;
+		}
 		const SearchInfo info{depth - 1, 1, -SearchLimits::PLUS_INFINITY, -best.evaluation, std::nullopt};
 		observer.enterNode(move, info);
 		board.makeMove(move);
@@ -226,7 +244,11 @@ SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, Boar
 		} else if (depth <= 1) {
 			score = -evaluator.overallScore(position);
 		} else {
-			score = -searcher.searchPosition(board, generator, evaluator, depth - 1, SearchLimits::NO_SEARCH_TIME_LIMIT).evaluation;
+			score = -searcher.searchPosition(board, generator, evaluator, depth - 1, timeMs).evaluation;
+			if (searcher.wasStopped()) {
+				board.unmakeMove();
+				return std::nullopt;
+			}
 		}
 		board.unmakeMove();
 		observer.leaveNode(score);
@@ -236,6 +258,85 @@ SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, Boar
 		}
 	}
 	return best;
+}
+
+//deepens ply by ply like the searcher does, up to the fixed depth or until the time is up, and keeps the deepest
+//iteration that got through all candidates (each iteration is reported, so the GUI can show which depth is running)
+SearchResult searchCandidates(Searcher& searcher, SearchObserver& observer, BoardState board, LegalMoveGenerator generator,
+	Evaluator evaluator, const EngineSearchLimit& limit, const std::vector<Move>& candidates) {
+	std::optional<std::chrono::steady_clock::time_point> deadline;
+	if (limit.hasTime()) {
+		deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit.timeMs);
+	}
+	const int lastDepth = limit.hasDepth() ? std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH) : SearchLimits::MAX_DEPTH;
+	SearchResult best{candidates.front(), SearchLimits::MINUS_INFINITY, 0};
+	for (int depth = 1; depth <= lastDepth; ++depth) {
+		observer.beginIteration(depth);
+		const std::optional<SearchResult> iteration = searchCandidatesToDepth(searcher, observer, board, generator, evaluator,
+			depth, candidates, deadline);
+		if (!iteration) {
+			break;
+		}
+		best = *iteration;
+		if (std::abs(best.evaluation) >= -SearchLimits::MATE - SearchLimits::MAX_DEPTH) {
+			break;	//a forced mate doesn't change with more depth
+		}
+	}
+	return best;
+}
+
+//a fixed depth through the iterative deepening: the searcher only reports every iteration (beginIteration) when it
+//runs open-ended, so a fixed-depth search runs open-ended and this stops it once the iteration after the wanted depth
+//begins. That iteration ends at its first node and nothing of it is passed on, so the recorder sees exactly
+//iterations 1 to the depth and the result is the depth's own. Everything else goes straight through
+class DepthLimitObserver : public SearchObserver {
+public:
+	DepthLimitObserver(SearchObserver& target, Searcher& searcher) : target(target), searcher(searcher) {}
+
+	//GUI thread, before the search thread starts; 0 = no limit (timed searches, the candidate searches)
+	void arm(int depthLimit) {
+		limit = depthLimit;
+		done = false;
+	}
+
+	void enterNode(Move move, const SearchInfo& childInfo) override {
+		if (!done) {
+			target.enterNode(move, childInfo);
+		}
+	}
+	void leaveNode(EvalValue score) override {
+		if (!done) {
+			target.leaveNode(score);
+		}
+	}
+	void beginIteration(int depth) override {
+		if (done) {
+			return;
+		}
+		if (limit > 0 && depth > limit) {
+			done = true;
+			searcher.setStopSearchFlag();	//cleared again before the next search starts
+			return;
+		}
+		target.beginIteration(depth);
+	}
+
+private:
+	SearchObserver& target;
+	Searcher& searcher;
+	int limit = 0;
+	bool done = false;
+};
+
+bool hasExplanationRow(const std::vector<MoveExplanation>& explanations, const ExplanationPick& pick) {
+	for (const MoveExplanation& explanation : explanations) {
+		if (explanation.move != pick.move) continue;
+		const std::vector<PrincipleReason>& rows = pick.objection ? explanation.objections : explanation.reasons;
+		if (std::any_of(rows.begin(), rows.end(), [&](const PrincipleReason& row) { return row.id == pick.id; })) {
+			return true;
+		}
+	}
+	return false;
 }
 
 } // !namespace
@@ -261,7 +362,20 @@ int main(int argc, char* argv[]) {
 	bool replayingLine = false;	//a line from the search window is being played: no searches in between
 	std::vector<Move> playGameMoves;	//the play view's running game, brought back when the view is shown again
 	bool treeHoldsPlayGame = true;	//false once another game was loaded into the tree
+	bool engineMovePending = false;	//play view: the engine's move is found and flashes, it lands in a moment
+	//analysis: the board control tint looks down the engine's best line of lineSnapshot, a settled search state; while
+	//the user plays along that line (lineOffset plies so far) it stays and just shifts, so the tint doesn't start over
+	//from the bare position after every predicted move. lineNode: the tree node it belongs to now
+	std::shared_ptr<const SearchSnapshot> lineSnapshot;
+	int lineOffset = 0;
+	NodeId lineNode = ROOT_NODE;
+	//a new search only replaces the line once it is deeper than the last one got (fixed depth: once it is done), so
+	//the tint doesn't run back and forth through the shallow depths
+	int settledDepth = 0;
+	int reachedDepth = 0;	//the depth the running (or last) analysis search has finished
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
+	std::function<void()> updateExplanations;	//below: why the arrows' moves are good, while the engine's arrow is shown
+	ExplanationPick explanationPick;	//the principle row of the card whose meaning the board shows, move 0: none
 
 	doorman.setPosition(board.getPosition());
 	showDemoValues(doorman, board, legalMoveGenerator);
@@ -275,6 +389,29 @@ int main(int argc, char* argv[]) {
 		doorman.setLegalMoves(legalMoves);
 	});
 
+	//premoves only in the play view's running game, for the user's side
+	const auto updatePremoveSide = [&] {
+		const bool playing = window.getViewMode() == ViewMode::PLAY && window.getPlayGameState() == PlayView::GameState::RUNNING
+			&& doorman.getGameStatus().result == GameResult::NONE;
+		doorman.setPremoveSide(playing ? std::optional<Color>(window.getPlayUserColor()) : std::nullopt);
+	};
+
+	//the board control tint: only in the analysis, and only if the slider isn't off
+	const auto updateControlTint = [&] {
+		doorman.setControlTintShown(window.getViewMode() == ViewMode::ANALYSIS && window.getControlDepth() > 0);
+	};
+	//the tint for the core's position: down the best line once a search of it has one, the position itself until then
+	const auto showControlValues = [&] {
+		if (window.getViewMode() != ViewMode::ANALYSIS || window.getControlDepth() <= 0) {
+			return;
+		}
+		if (lineSnapshot && lineNode == doorman.getCurrentTreeNode()) {
+			showBestLineValues(doorman, lineSnapshot, legalMoveGenerator, window.getControlDepth(), lineOffset);
+		} else {
+			showDemoValues(doorman, board, legalMoveGenerator);
+		}
+	};
+
 	//rule-based game end of the core's current position
 	const auto updateGameStatus = [&] {
 		const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board
@@ -283,13 +420,16 @@ int main(int argc, char* argv[]) {
 
 	//the core's position changed: the engine's arrow is outdated right away, the score once a new one is overdue
 	const auto onPositionChanged = [&] {
-		showDemoValues(doorman, board, legalMoveGenerator);
+		showControlValues();
 		showEvaluation(doorman, board, evaluator);
 		legalMoves.count = 0;
 		++positionVersion;
 		updateGameStatus();
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
+		explanationPick = {};
+		doorman.clearExplanationPick();
+		updateExplanations();
 		QTimer::singleShot(300, &doorman, [&, version = positionVersion] {
 			if (version == positionVersion && scoreVersion != version && window.getViewMode() == ViewMode::ANALYSIS) {
 				doorman.clearOverallEval();
@@ -301,9 +441,20 @@ int main(int argc, char* argv[]) {
 	//a verified move, from the user or the engine
 	const auto applyMove = [&](Move move) {
 		const std::string label = MoveNotation::buildMoveString(move, board.getPosition());	//before the move is made
+		bool followsLine = false;	//the move the tint's line expected next
+		if (lineSnapshot && lineNode == doorman.getCurrentTreeNode()) {
+			const std::vector<Move> line = getBestLine(lineSnapshot);
+			followsLine = lineOffset < static_cast<int>(line.size()) && line[static_cast<std::size_t>(lineOffset)] == move;
+		}
 		board.makeMove(move);
 		doorman.playMove(move, label);				//advances or forks the move tree
 		doorman.setPosition(board.getPosition());	//the core's position is authoritative
+		if (followsLine) {
+			++lineOffset;
+			lineNode = doorman.getCurrentTreeNode();
+		} else {
+			lineSnapshot.reset();
+		}
 		onPositionChanged();
 
 		if (window.getViewMode() != ViewMode::PLAY || window.getPlayGameState() != PlayView::GameState::RUNNING) {
@@ -323,7 +474,22 @@ int main(int argc, char* argv[]) {
 			}
 			window.setCurrentGame(path);
 			window.showPlayGameOver(status);
+			updatePremoveSide();
 		}
+	};
+
+	//play view: the user's premove, once the engine's move has landed; tried like a user move (only a legal one is
+	//played, a promotion asks for the piece), dropped otherwise
+	const auto playPremove = [&] {
+		const std::optional<Arrow> premove = doorman.takePremove();
+		if (!premove || doorman.getGameStatus().result != GameResult::NONE
+			|| board.getPosition().side_to_move != window.getPlayUserColor()) {
+			return;
+		}
+		const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board
+		legalMoves = legalMoveGenerator.generateLegalMovesForSquare(position, premove->getSource(), board);
+		doorman.setLegalMoves(legalMoves);
+		doorman.playPremove(*premove);
 	};
 
 	//shows a whole game from the starting position: in a fresh tree, or following the moves already in the tree
@@ -357,22 +523,37 @@ int main(int argc, char* argv[]) {
 	//	play view		the engine's side is to move: the answer is played like a user move, the board is locked meanwhile
 	//	analysis view	every position is searched: overall score and an arrow for the best move, both live while searching
 	//the answer comes back to the GUI thread and is dropped if it is outdated; a request while a search runs is
-	//remembered and started afterwards (searches can't be stopped yet)
+	//remembered and started afterwards, and if the running search is outdated it gets stopped so that's soon
+	//each view has its own search limit: a depth in plies, or a thinking time the engine deepens in (iterative deepening)
 	enum class SearchPurpose { PLAY, ANALYSIS };
 	Searcher searcher;
 	SearchRecorder searchRecorder;	//writes down what the search does, for the search window (W) and the live arrow
-	searcher.setObserver(&searchRecorder);
+	DepthLimitObserver depthLimit(searchRecorder, searcher);	//fixed depths run through every iteration, see there
+	searcher.setObserver(&depthLimit);
 	window.setSearchRecorder(searchRecorder);
 	std::thread searchThread;
 	bool engineThinking = false;
 	bool searchAgain = false;	//asked again while thinking
 	SearchPurpose runningPurpose = SearchPurpose::PLAY;
+	unsigned runningVersion = 0;	//the positionVersion the running search answers
 	std::vector<Move> searchedCandidates;	//analysis: the moves of the last search, empty for all
 
+	//the engine's own annotations: its arrow if the user wants it (not while a principle of the card is shown instead)
+	const auto showEngineAnnotations = [&] {
+		doorman.clearEngineAnnotations();
+		if (engineArrowMove != 0 && window.isEngineArrowShown() && window.getViewMode() == ViewMode::ANALYSIS) {
+			doorman.setEngineArrows({Arrow(engineArrowMove)});
+		}
+	};
+
 	const auto showEngineArrow = [&](Move move) {
+		const bool changed = engineArrowMove != move;
 		engineArrowMove = move;
-		if (move != 0 && window.isEngineArrowShown()) {
+		if (move != 0 && window.isEngineArrowShown() && explanationPick.move == 0) {
 			doorman.setEngineArrows({Arrow(move)});
+		}
+		if (changed) {
+			updateExplanations();
 		}
 	};
 
@@ -401,6 +582,84 @@ int main(int argc, char* argv[]) {
 		return candidates;
 	};
 
+	//analysis with the engine's arrow shown: the arrows the user drew (each once, up to three), otherwise the engine's move
+	//many changes can come at once (the target Elo slider switches a dozen principles), so it runs once they are through
+	MoveExplainer moveExplainer;
+	bool explanationsPending = false;
+	updateExplanations = [&] {
+		if (explanationsPending) {
+			return;
+		}
+		explanationsPending = true;
+		QTimer::singleShot(0, &doorman, [&] {
+			explanationsPending = false;
+			if (window.getViewMode() != ViewMode::ANALYSIS || !window.isEngineArrowShown()) {
+				doorman.clearMoveExplanations();
+				return;
+			}
+			constexpr std::size_t MAX_DRAWN_EXPLAINED = 3;
+			MoveExplainer::Enabled enabled{};
+			for (const Principle& principle : doorman.getPrinciples()) {
+				const auto index = static_cast<std::size_t>(principle.id);
+				if (index < enabled.size()) {
+					enabled[index] = principle.enabled;
+				}
+			}
+
+			std::vector<MoveExplanation> explanations;
+			std::vector<Move> drawn;
+			for (Move move : getCandidates()) {
+				if (std::none_of(drawn.begin(), drawn.end(), [move](Move other) { return moveBits::getFromTo(other) == moveBits::getFromTo(move); })) {
+					drawn.push_back(move);
+				}
+			}
+			if (drawn.size() > MAX_DRAWN_EXPLAINED) {
+				drawn.resize(MAX_DRAWN_EXPLAINED);
+			}
+			for (Move move : drawn) {
+				MoveExplanation explanation = moveExplainer.explain(board, move, enabled);
+				if (explanation.move != 0) {
+					explanations.push_back(std::move(explanation));
+				}
+			}
+			if (drawn.empty() && engineArrowMove != 0) {
+				MoveExplanation explanation = moveExplainer.explain(board, engineArrowMove, enabled);
+				if (explanation.move != 0) {
+					explanations.push_back(std::move(explanation));
+				}
+			}
+			doorman.setMoveExplanations(explanations);
+			//the picked principle row went away with the change: the board goes back to the engine's arrow
+			if (explanationPick.move != 0 && !hasExplanationRow(explanations, explanationPick)) {
+				explanationPick = {};
+				doorman.clearExplanationPick();
+				showEngineAnnotations();
+			}
+		});
+	};
+
+	//a principle row of the card was clicked: the board shows what the principle is about instead of the engine's arrow
+	QObject::connect(&doorman, &Doorman::explanationPicked, &doorman, [&](const ExplanationPick& pick) {
+		explanationPick = pick;
+		if (pick.move == 0) {
+			showEngineAnnotations();
+			return;
+		}
+		const MoveExplainer::Illustration illustration = moveExplainer.illustrate(board, pick.move, pick.id, pick.objection);
+		std::vector<Highlight> highlights;
+		for (Square square : illustration.squares) {
+			highlights.emplace_back(square);
+		}
+		std::vector<Arrow> arrows;
+		for (Move move : illustration.arrows) {
+			arrows.emplace_back(move);
+		}
+		doorman.clearEngineAnnotations();
+		doorman.setEngineHighlights(highlights);
+		doorman.setEngineArrows(arrows);
+		doorman.setEngineGhosts(illustration.ghosts, illustration.faded);
+	});
+
 	const auto startSearch = [&](SearchPurpose purpose) {
 		if (searchThread.joinable()) {
 			searchThread.join();	//the previous search is done already, its answer has arrived
@@ -408,36 +667,71 @@ int main(int argc, char* argv[]) {
 		engineThinking = true;
 		searchAgain = false;
 		runningPurpose = purpose;
+		window.setEngineThinking(true, purpose == SearchPurpose::PLAY ? ViewMode::PLAY : ViewMode::ANALYSIS);
 		const unsigned version = positionVersion;
-		const int depth = purpose == SearchPurpose::PLAY ? window.getPlayDepth() : window.getAnalysisDepth();
+		runningVersion = version;
+		const EngineSearchLimit limit = purpose == SearchPurpose::PLAY ? window.getPlaySearchLimit() : window.getAnalysisSearchLimit();
+		//the searcher always deepens open-ended, so every iteration shows up (the recorder starts at depth 1 and follows
+		//them): until the time is up or until depthLimit stops it after the depth, whichever comes first; with neither
+		//(analysis only) until the position changes or "Move now"
+		const int depth = SearchLimits::ITERATIVE_DEEPENING;
+		const int targetDepth = limit.hasDepth() ? std::clamp(limit.depth, 1, SearchLimits::MAX_DEPTH) : 0;
+		const std::int64_t timeMs = limit.hasTime() ? limit.timeMs : SearchLimits::NO_SEARCH_TIME_LIMIT;
 		const NodeId origin = doorman.getCurrentTreeNode();
 		searchedCandidates = purpose == SearchPurpose::ANALYSIS ? getCandidates() : std::vector<Move>{};
 		const int quiescenceDepth = purpose == SearchPurpose::PLAY ? window.getPlayQuiescenceDepth() : window.getAnalysisQuiescenceDepth();
 		searcher.setMaxQuiescenceDepth(quiescenceDepth);
-		searchThread = std::thread([&, version, depth, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
+		searcher.clearStopSearchFlag();	//here on the GUI thread: a stop that comes right after this still counts
+		depthLimit.arm(searchedCandidates.empty() ? targetDepth : 0);	//the candidate search deepens on its own
+		if (purpose == SearchPurpose::ANALYSIS) {
+			settledDepth = targetDepth > 0 ? targetDepth : reachedDepth;
+			reachedDepth = 0;
+		}
+		searchThread = std::thread([&, version, depth, targetDepth, timeMs, limit, quiescenceDepth, origin, purpose, candidates = searchedCandidates,
 			boardCopy = board, generatorCopy = legalMoveGenerator, evaluatorCopy = evaluator]() mutable {
-			searchRecorder.begin(boardCopy, depth, origin, version, candidates, quiescenceDepth);
+			searchRecorder.begin(boardCopy, targetDepth, origin, version, candidates, quiescenceDepth,
+				limit.hasTime() ? limit.timeMs : 0);
 			const SearchResult result = candidates.empty()
-				? searcher.searchPosition(boardCopy, generatorCopy, evaluatorCopy, depth, SearchLimits::NO_SEARCH_TIME_LIMIT)
-				: searchCandidates(searcher, searchRecorder, boardCopy, generatorCopy, evaluatorCopy, depth, candidates);
+				? searcher.searchPosition(boardCopy, generatorCopy, evaluatorCopy, depth, timeMs)
+				: searchCandidates(searcher, searchRecorder, boardCopy, generatorCopy, evaluatorCopy, limit, candidates);
 			searchRecorder.finish(result);
 			QMetaObject::invokeMethod(&doorman, [&, version, purpose, result] {
 				engineThinking = false;
+				window.setEngineThinking(false, ViewMode::ANALYSIS);
 				const bool again = searchAgain;
 				searchAgain = false;
 				const bool current = version == positionVersion && purpose == getViewPurpose();
 				if (current && purpose == SearchPurpose::PLAY && result.bestMove != 0) {
-					applyMove(result.bestMove);	//unlocks the board again through the game status
+					//the piece about to move flashes first, so the user sees where the move came from even without sliding
+					//pieces; the move lands while the flash fades, then a premove of the user's follows right away
+					constexpr int FLASH_MS = 520;
+					constexpr int MOVE_AFTER_MS = 360;
+					engineMovePending = true;
+					doorman.flashSquare(moveBits::getSource(result.bestMove), FLASH_MS);
+					QTimer::singleShot(MOVE_AFTER_MS, &doorman, [&, version, move = result.bestMove] {
+						engineMovePending = false;
+						if (version != positionVersion || getViewPurpose() != SearchPurpose::PLAY) {
+							doorman.flashSquare(NO_SQUARE, 0);
+							requestSearch();	//the view or the game changed meanwhile: whatever it wants now
+							return;
+						}
+						applyMove(move);	//unlocks the board again through the game status
+						playPremove();
+					});
 					return;
 				}
 				if (current && purpose == SearchPurpose::ANALYSIS) {
 					showSearchScore(doorman, result.evaluation, board.getPosition().side_to_move);
 					scoreVersion = version;
 					showEngineArrow(result.bestMove);
-					//the board control map looks a few plies down the best line now
+					//the board control tint looks down the finished best line now
 					const std::shared_ptr<const SearchSnapshot> snapshot = searchRecorder.takeSnapshot(0);
 					if (snapshot && snapshot->finished && snapshot->tag == version) {
-						showBestLineValues(doorman, snapshot, legalMoveGenerator);
+						reachedDepth = snapshot->depth;
+						lineSnapshot = snapshot;
+						lineOffset = 0;
+						lineNode = doorman.getCurrentTreeNode();
+						showControlValues();
 					}
 				}
 				//outdated (position or view changed meanwhile), no move at all, or an analysis
@@ -457,6 +751,9 @@ int main(int argc, char* argv[]) {
 		}
 		const bool over = doorman.getGameStatus().result != GameResult::NONE;
 		const SearchPurpose purpose = getViewPurpose();
+		if (purpose == SearchPurpose::PLAY && engineMovePending) {
+			return;	//the engine's move is about to land, the board asks again after it
+		}
 		if (purpose == SearchPurpose::PLAY) {
 			if (over || window.getPlayGameState() != PlayView::GameState::RUNNING
 				|| board.getPosition().side_to_move == window.getPlayUserColor()) {
@@ -468,6 +765,9 @@ int main(int argc, char* argv[]) {
 		}
 		if (engineThinking) {
 			searchAgain = true;
+			if (runningVersion != positionVersion || runningPurpose != purpose) {
+				searcher.setStopSearchFlag();	//it answers an old question: cut it short, its answer gets dropped anyway
+			}
 			return;
 		}
 		startSearch(purpose);
@@ -487,19 +787,34 @@ int main(int argc, char* argv[]) {
 				showEngineArrow(snapshot->bestMoveSoFar);
 				showSearchScore(doorman, snapshot->bestScoreSoFar, snapshot->root.getPosition().side_to_move);
 				scoreVersion = positionVersion;
+				reachedDepth = std::max(reachedDepth, snapshot->depth - 1);	//the running iteration isn't done yet
+				if (snapshot->depth > settledDepth) {	//deeper than the line shown: the tint follows it while it deepens
+					lineSnapshot = snapshot;
+					lineOffset = 0;
+					lineNode = doorman.getCurrentTreeNode();
+					showControlValues();
+				}
 			}
 		}
 		searchRecorder.requestSnapshot();	//picked up at the next tick
 	});
 	liveTimer.start();
 
-	//play view: the engine's side is to move (the depth is read from the window when the search starts)
-	QObject::connect(&doorman, &Doorman::engineMoveRequested, &doorman, [&](const Position&, int) {
+	//play view: the engine's side is to move (the search limit is read from the window when the search starts)
+	QObject::connect(&doorman, &Doorman::engineMoveRequested, &doorman, [&](const Position&) {
 		requestSearch();
 	});
 
+	//analysis: the board control slider moved
+	QObject::connect(&window, &MainWindow::controlDepthChanged, &doorman, [&](int) {
+		updateControlTint();
+		showControlValues();
+	});
+	updateControlTint();
+
 	//analysis: arrows drawn or deleted change which moves are searched
 	QObject::connect(&doorman, &Doorman::userAnnotationsChanged, &doorman, [&](const std::vector<Highlight>&, const std::vector<Arrow>&) {
+		updateExplanations();
 		if (window.getViewMode() != ViewMode::ANALYSIS || getCandidates() == searchedCandidates) {
 			return;
 		}
@@ -507,18 +822,39 @@ int main(int argc, char* argv[]) {
 		requestSearch();
 	});
 
-	QObject::connect(&window, &MainWindow::engineArrowShownChanged, &doorman, [&](bool shown) {
-		if (shown && engineArrowMove != 0 && window.getViewMode() == ViewMode::ANALYSIS) {
-			doorman.setEngineArrows({Arrow(engineArrowMove)});
-		} else {
-			doorman.clearEngineAnnotations();
-		}
+	QObject::connect(&window, &MainWindow::engineArrowShownChanged, &doorman, [&](bool) {
+		explanationPick = {};
+		doorman.clearExplanationPick();
+		showEngineAnnotations();
+		updateExplanations();
 	});
 
-	QObject::connect(&window, &MainWindow::analysisDepthChanged, &doorman, [&](int) {
+	//only enabled principles explain moves
+	QObject::connect(&doorman, &Doorman::principleEnabledChanged, &doorman, [&](const std::string&, bool) {
+		updateExplanations();
+	});
+
+	QObject::connect(&window, &MainWindow::analysisSearchLimitChanged, &doorman, [&](const EngineSearchLimit&) {
 		++positionVersion;
 		requestSearch();
 	});
+	//play view: a new limit or capture depth while the engine thinks: it starts over with them
+	QObject::connect(&window, &MainWindow::playSearchSettingsChanged, &doorman, [&] {
+		if (engineThinking && runningPurpose == SearchPurpose::PLAY) {
+			++positionVersion;	//the running search answers the old question now: stopped, dropped, asked again
+			requestSearch();
+		}
+	});
+
+	//"Move now" in either view: the running search stops and its best move so far counts as its answer
+	//(play view: the engine plays it, analysis: arrow and score; nothing is asked again for the same position)
+	QObject::connect(&window, &MainWindow::moveNowRequested, &doorman, [&] {
+		if (engineThinking && runningVersion == positionVersion && runningPurpose == getViewPurpose()) {
+			searchAgain = false;
+			searcher.setStopSearchFlag();
+		}
+	});
+
 	QObject::connect(&window, &MainWindow::analysisQuiescenceDepthChanged, &doorman, [&](int) {
 		++positionVersion;
 		requestSearch();
@@ -529,6 +865,12 @@ int main(int argc, char* argv[]) {
 	QObject::connect(&window, &MainWindow::viewModeChanged, &doorman, [&](ViewMode mode) {
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
+		explanationPick = {};
+		doorman.clearExplanationPick();
+		updateExplanations();
+		updatePremoveSide();
+		updateControlTint();
+		showControlValues();
 		if (mode == ViewMode::ANALYSIS) {
 			doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);	//a play search may still run
 		} else if (window.getPlayGameState() == PlayView::GameState::RUNNING
@@ -551,8 +893,10 @@ int main(int argc, char* argv[]) {
 		treeHoldsPlayGame = true;
 		window.setCurrentGame({});
 		doorman.setBoardOrientation(userColor);
+		doorman.setPremoveSide(std::nullopt);	//drops a premove of the old game
 		showGame({}, true);	//asks the engine right away when it plays white
 		doorman.setBoardInteractive(userColor == WHITE);
+		updatePremoveSide();
 	});
 
 	//from the game list: the game goes into the analysis, at its last position
@@ -619,7 +963,8 @@ int main(int argc, char* argv[]) {
 	}
 	const int exitCode = QApplication::exec();
 	if (searchThread.joinable()) {
-		searchThread.join();	//the search can't be stopped yet, closing mid-search waits for it to finish
+		searcher.setStopSearchFlag();	//closing mid-search: it ends at its next node
+		searchThread.join();
 	}
 	return exitCode;
 }
