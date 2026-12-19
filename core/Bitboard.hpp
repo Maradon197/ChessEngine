@@ -15,6 +15,14 @@ namespace BB {
 	constexpr Bitboard oneSquareBB(Square sq) {
 		return Bitboard{ 1 } << sq;
 	}
+	
+	constexpr Bitboard fileBB(int file) {
+		return 0x0101010101010101ULL << file;
+	}
+
+	constexpr Bitboard rankBB(int rank) {
+		return 0xFFULL << (8* rank);
+	}
 
 	inline void addSquare(Bitboard& bb, Square sq) {
 		bb |= (Bitboard{ 1 } << sq);
