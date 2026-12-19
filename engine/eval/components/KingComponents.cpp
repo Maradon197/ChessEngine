@@ -15,7 +15,8 @@ namespace components {
 	}
 
 	float kingCentralityScore(const EvalContext&) {
-		int centrality = 
+		int centrality = 1;
+		return 0.0f;
 	}
 
 	EvidenceBitboards kingCentralityEvidence(const EvalContext&) {

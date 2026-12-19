@@ -1,16 +1,11 @@
 #ifndef INCLUDED__CHESS_ENGINE__COMPONENT_HELPERS_HPP
 #define INCLUDED__CHESS_ENGINE__COMPONENT_HELPERS_HPP
 
-#include <algorithm>
-#include <array>
 #include <cstdlib>
 #include <cstring>
 
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
-#include "AttackTables.hpp"
-#include "AttackDetector.hpp"
-#include "EngineTypes.hpp"
 
 namespace ch {
     enum : Square {
@@ -24,15 +19,19 @@ namespace ch {
 		A8, B8, C8, D8, E8, F8, G8, H8
     };
 
+    constexpr int fileOf(Square sq) { return sq & 7; }
+	constexpr int rankOf(Square sq) { return sq >> 3; }
+
     //file/rank bb: added to namespace BB
 
-    constexpr Bitboard CENTER = (oneSquareBB(D4) | oneSquareBB(E4) |
-                                 oneSquareBB(D5) | oneSquareBB(D5));
+    constexpr Bitboard CENTER = (BB::oneSquareBB(D4) | BB::oneSquareBB(E4) |
+                                 BB::oneSquareBB(D5) | BB::oneSquareBB(D5));
     //evtl. TODO:
     //kingside
     //queenside
     //light squares
     //dark squares
+    
 
     constexpr Bitboard flipVertical(Bitboard x) {
 		constexpr Bitboard k1 = 0x00FF00FF00FF00FFULL;
