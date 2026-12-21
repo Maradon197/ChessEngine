@@ -1,7 +1,9 @@
 #include "ComponentFunctions.hpp"
 
 #include "DataTypes.hpp"
+#include "Bitboard.hpp"
 #include "EngineTypes.hpp"
+#include "ComponentHelpers.hpp"
 
 
 namespace components {
@@ -23,8 +25,14 @@ namespace components {
 		return {};
 	}
 
-	float pawnsInFrontOfKingScore(const EvalContext&) {
-		return 0.0f;
+	float pawnsInFrontOfKingScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, ([](Color c) {
+			const Bitboard pawns = ctx.pos.pieces[c][PAWN];
+			const Square k = BB::getSquareFromOneSquareBitboard(ctx.pos.pieces[c][KING]);
+			const Bitboard inFrontMask = relative(c, BB::rankMask(ch::relRank(c, k) + 1));
+			const Bitboard inFront = pawns & inFrontMask;
+			return float(BB::popCount(inFront));
+		}));
 	}
 
 	EvidenceBitboards pawnsInFrontOfKingEvidence(const EvalContext&) {

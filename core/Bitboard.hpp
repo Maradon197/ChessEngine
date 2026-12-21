@@ -24,6 +24,7 @@ namespace BB {
 		return 0xFFULL << (8* rank);
 	}
 
+	//Verify: does compiler actually ignore inline statements?
 	inline void addSquare(Bitboard& bb, Square sq) {
 		bb |= (Bitboard{ 1 } << sq);
 	}
