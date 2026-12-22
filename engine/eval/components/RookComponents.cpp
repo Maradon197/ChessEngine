@@ -1,55 +1,129 @@
 #include "ComponentFunctions.hpp"
 
 #include "DataTypes.hpp"
+#include "Bitboard.hpp"
+#include "AttackTables.hpp"
+#include "AttackDetector.hpp"
 #include "EngineTypes.hpp"
+#include "ComponentHelpers.hpp"
 
+
+namespace {
+	//rooks that see another own rook on the same rank
+	Bitboard connectedRooks(const Position& pos, Color c) {
+		Bitboard result = 0;
+		Bitboard rooks = pos.pieces[c][ROOK];
+		while (rooks) {
+			const Square sq = BB::popLSB(rooks);
+			if (getRookAttacks(sq, 0, pos.total_occupancy) & BB::getRankMask(sq) & pos.pieces[c][ROOK]) BB::addSquare(result, sq);
+		}
+		return result;
+	}
+
+	//c's rooks on files without c pawns, enemyPawns: with (semi-open) or without (open) enemy pawns
+	Bitboard rooksOnFreeFiles(const Position& pos, Color c, bool enemyPawns) {
+		const Bitboard enemy_pawn_files = BB::fileFill(pos.pieces[!c][PAWN]);
+		return pos.pieces[c][ROOK] & ~BB::fileFill(pos.pieces[c][PAWN]) & (enemyPawns ? enemy_pawn_files : ~enemy_pawn_files);
+	}
+
+	//only counts if there is something to do on the 7th: pawns to eat or a king to cut off on the 8th
+	Bitboard rooksOnSeventh(const Position& pos, Color c) {
+		const Bitboard seventh = ch::relative(c, BB::rankBB(6));
+		const Bitboard eighth = ch::relative(c, BB::rankBB(7));
+		const bool has_targets = (pos.pieces[!c][PAWN] & seventh) || (pos.pieces[!c][KING] & eighth);
+		return has_targets ? pos.pieces[c][ROOK] & seventh : Bitboard{ 0 };
+	}
+
+	Bitboard liftedRooks(const Position& pos, Color c) {
+		return pos.pieces[c][ROOK] & ch::relative(c, BB::rankBB(2));
+	}
+}
 
 namespace components {
-	float connectedRooksScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +100 if two rooks see each other on the same rank (same file: see batteries)
+	float connectedRooksScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return connectedRooks(ctx.pos, c) ? 100.0f : 0.0f;
+		});
 	}
 
-	EvidenceBitboards connectedRooksEvidence(const EvalContext&) {
-		return {};
+	//@return: the connected rooks
+	EvidenceBitboards connectedRooksEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return connectedRooks(ctx.pos, c);
+		});
 	}
 
-	float rookOnOpenFileScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +50 per rook on a file without any pawns
+	float rookOnOpenFileScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return 50.0f * BB::popCount(rooksOnFreeFiles(ctx.pos, c, false));
+		});
 	}
 
-	EvidenceBitboards rookOnOpenFileEvidence(const EvalContext&) {
-		return {};
+	//@return: the rooks on open files
+	EvidenceBitboards rookOnOpenFileEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return rooksOnFreeFiles(ctx.pos, c, false);
+		});
 	}
 
-	float rookOnSemiOpenFileScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +50 per rook on a file with only enemy pawns
+	float rookOnSemiOpenFileScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return 50.0f * BB::popCount(rooksOnFreeFiles(ctx.pos, c, true));
+		});
 	}
 
-	EvidenceBitboards rookOnSemiOpenFileEvidence(const EvalContext&) {
-		return {};
+	//@return: the rooks on semi-open files
+	EvidenceBitboards rookOnSemiOpenFileEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return rooksOnFreeFiles(ctx.pos, c, true);
+		});
 	}
 
-	float rookOnSeventhScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +50 per rook on the 7th rank if there are enemy pawns on it or the enemy king is on the 8th
+	float rookOnSeventhScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return 50.0f * BB::popCount(rooksOnSeventh(ctx.pos, c));
+		});
 	}
 
-	EvidenceBitboards rookOnSeventhEvidence(const EvalContext&) {
-		return {};
+	//@return: the rooks on the 7th rank that have something to do there
+	EvidenceBitboards rookOnSeventhEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return rooksOnSeventh(ctx.pos, c);
+		});
 	}
 
-	float liftedRookScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +50 per rook on its 3rd rank
+	float liftedRookScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return 50.0f * BB::popCount(liftedRooks(ctx.pos, c));
+		});
 	}
 
-	EvidenceBitboards liftedRookEvidence(const EvalContext&) {
-		return {};
+	//@return: the lifted rooks
+	EvidenceBitboards liftedRookEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return liftedRooks(ctx.pos, c);
+		});
 	}
 
-	float rookMobilityScore(const EvalContext&) {
-		return 0.0f;
+	//@return: per rook: 7 * (safe squares - 7), safe = no own piece on it and not attacked by an enemy pawn
+	float rookMobilityScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			float score = 0.0f;
+			Bitboard pieces = ctx.pos.pieces[c][ROOK];
+			while (pieces) score += 7.0f * (BB::popCount(ch::mobilitySquares(ctx.pos, c, BB::popLSB(pieces))) - 7);
+			return score;
+		});
 	}
 
-	EvidenceBitboards rookMobilityEvidence(const EvalContext&) {
-		return {};
+	//@return: the rooks and every safe square they can go to
+	EvidenceBitboards rookMobilityEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return ch::withMobility(ctx.pos, c, ctx.pos.pieces[c][ROOK]);
+		});
 	}
 }

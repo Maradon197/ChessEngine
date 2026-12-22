@@ -1,31 +1,79 @@
 #include "ComponentFunctions.hpp"
 
 #include "DataTypes.hpp"
+#include "Bitboard.hpp"
+#include "AttackTables.hpp"
+#include "AttackDetector.hpp"
 #include "EngineTypes.hpp"
+#include "ComponentHelpers.hpp"
 
+
+namespace {
+	//both the d- and the e-file have two pawns that block each other: returns c's two pawns
+	Bitboard lockedCenterPawns(const Position& pos, Color c) {
+		const Bitboard blocked = pos.pieces[c][PAWN] & BB::forward(!c, pos.pieces[!c][PAWN]);
+		const Bitboard d_pawn = blocked & BB::fileBB(3);
+		const Bitboard e_pawn = blocked & BB::fileBB(4);
+		return d_pawn && e_pawn ? d_pawn | e_pawn : Bitboard{ 0 };
+	}
+
+	//squares behind c's pawn chains (without the back rank) that the enemy doesn't attack
+	Bitboard safeBase(const Position& pos, Color c) {
+		Bitboard result = 0;
+		Bitboard behind = BB::rearSpan(c, ch::chainPawns(pos, c)) & ~ch::relative(c, BB::rankBB(0));
+		while (behind) {
+			const Square sq = BB::popLSB(behind);
+			if (!isSquareAttacked(sq, !c, pos)) BB::addSquare(result, sq);
+		}
+		return result;
+	}
+}
 
 namespace components {
-	float centerControlScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +10 per attack of a piece or pawn (no king) on d4, e4, d5 or e5
+	float centerControlScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			float score = 0.0f;
+			Bitboard center = ch::CENTER;
+			while (center)
+				score += 10.0f * BB::popCount(attackersToSquare(BB::popLSB(center), c, ctx.pos) & ~ctx.pos.pieces[c][KING]);
+			return score;
+		});
 	}
 
-	EvidenceBitboards centerControlEvidence(const EvalContext&) {
-		return {};
+	//@return: the pieces and pawns (no kings) that attack at least one center square
+	EvidenceBitboards centerControlEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			Bitboard result = 0;
+			Bitboard center = ch::CENTER;
+			while (center) result |= attackersToSquare(BB::popLSB(center), c, ctx.pos);
+			return result & ~ctx.pos.pieces[c][KING];
+		});
 	}
 
-	float lockedCenterScore(const EvalContext&) {
-		return 0.0f;
+	//@return: 100 if the pawns on both the d- and the e-file block each other, else 0 (NOT signed: same value for both sides)
+	float lockedCenterScore(const EvalContext& ctx) {
+		return lockedCenterPawns(ctx.pos, WHITE) ? 100.0f : 0.0f;
 	}
 
-	EvidenceBitboards lockedCenterEvidence(const EvalContext&) {
-		return {};
+	//@return: the four d- and e-pawns that lock the center
+	EvidenceBitboards lockedCenterEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return lockedCenterPawns(ctx.pos, c);
+		});
 	}
 
-	float baseControlScore(const EvalContext&) {
-		return 0.0f;
+	//@return: +5 per square behind an own pawn chain (2nd rank and up) that the enemy does not attack
+	float baseControlScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return 5.0f * BB::popCount(safeBase(ctx.pos, c));
+		});
 	}
 
-	EvidenceBitboards baseControlEvidence(const EvalContext&) {
-		return {};
+	//@return: the unattacked squares behind the pawn chains, including own pieces on them
+	EvidenceBitboards baseControlEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return safeBase(ctx.pos, c);
+		});
 	}
 }

@@ -12,6 +12,8 @@
 
 namespace BB {
 
+	constexpr Bitboard LIGHT_SQUARES = 0x55AA55AA55AA55AAULL;	//b1, d1, ... (a1 is dark)
+
 	constexpr Bitboard oneSquareBB(Square sq) {
 		return Bitboard{ 1 } << sq;
 	}
@@ -131,6 +133,39 @@ namespace BB {
 		}
 		return index;
 	#endif
+	}
+
+	//returns the lowest square and removes it from bb, for looping over all squares of a bitboard
+	inline Square popLSB(Bitboard& bb) {
+		const Square sq = getSquareFromOneSquareBitboard(bb);
+		bb &= bb - 1;
+		return sq;
+	}
+
+	//move every square of bb by one, squares leaving the board disappear
+	constexpr Bitboard north(Bitboard bb) { return bb << 8; }
+	constexpr Bitboard south(Bitboard bb) { return bb >> 8; }
+	constexpr Bitboard east(Bitboard bb) { return (bb & ~fileBB(7)) << 1; }	//towards the h-file
+	constexpr Bitboard west(Bitboard bb) { return (bb & ~fileBB(0)) >> 1; }	//towards the a-file
+	constexpr Bitboard sideways(Bitboard bb) { return east(bb) | west(bb); }
+	constexpr Bitboard forward(Color color, Bitboard bb) { return color == WHITE ? north(bb) : south(bb); }
+
+	//all squares strictly in front of / behind bb on the same files, seen from color
+	constexpr Bitboard frontSpan(Color color, Bitboard bb) {
+		bb = forward(color, bb);
+		for (int i = 0; i < 6; ++i) bb |= forward(color, bb);
+		return bb;
+	}
+	constexpr Bitboard rearSpan(Color color, Bitboard bb) { return frontSpan(!color, bb); }
+
+	//the complete files bb has squares on
+	constexpr Bitboard fileFill(Bitboard bb) { return bb | frontSpan(WHITE, bb) | frontSpan(BLACK, bb); }
+
+	//number of king moves between two squares on an empty board
+	constexpr int getDistance(Square a, Square b) {
+		const int files = getFile(a) > getFile(b) ? getFile(a) - getFile(b) : getFile(b) - getFile(a);
+		const int ranks = getRank(a) > getRank(b) ? getRank(a) - getRank(b) : getRank(b) - getRank(a);
+		return files > ranks ? files : ranks;
 	}
 }
 	
