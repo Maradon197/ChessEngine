@@ -222,6 +222,9 @@ namespace components {
 	float relativeLeadScore(const EvalContext& ctx);
 	EvidenceBitboards relativeLeadEvidence(const EvalContext& ctx);
 	RawValues relativeLeadRaw(const EvalContext& ctx);
+	float queenOnBoardScore(const EvalContext& ctx);
+	EvidenceBitboards queenOnBoardEvidence(const EvalContext& ctx);
+	RawValues queenOnBoardRaw(const EvalContext& ctx);
 }
 
 #endif //!INCLUDED__CHESS_ENGINE__COMPONENT_FUNCTIONS_HPP

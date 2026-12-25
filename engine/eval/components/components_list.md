@@ -108,3 +108,4 @@
 ## K. Material
 
 - Relative lead (how valuable is +2 given the abs. count?)
+- Queen on board (yes/no per side, tells the network when king safety matters)

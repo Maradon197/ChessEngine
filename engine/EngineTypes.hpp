@@ -206,6 +206,7 @@ enum class ComponentId {
 //MISC
 
 	RELATIVE_LEAD,
+	QUEEN_ON_BOARD,
 
 	COUNT
 };

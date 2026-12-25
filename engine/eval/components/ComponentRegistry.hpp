@@ -468,6 +468,13 @@ inline constexpr std::array COMPONENTS = {
         .gatherEvidence = components::relativeLeadEvidence,
         .gatherRawValues = components::relativeLeadRaw,
         .scope = ~Bitboard{0}
+    },
+    ComponentInfo {
+        .id = ComponentId::QUEEN_ON_BOARD,
+        .calculateScore = components::queenOnBoardScore,
+        .gatherEvidence = components::queenOnBoardEvidence,
+        .gatherRawValues = components::queenOnBoardRaw,
+        .scope = ~Bitboard{0}
     }
 };
 

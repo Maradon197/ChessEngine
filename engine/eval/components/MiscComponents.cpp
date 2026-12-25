@@ -42,4 +42,25 @@ namespace components {
 			return std::array{ own > enemy ? 1000 * (own - enemy) / (own + enemy) : 0 };
 		});
 	}
+
+	//@return: +100 for having a queen, so 0 if both sides or no side has one
+	float queenOnBoardScore(const EvalContext& ctx) {
+		return ch::symmetric(ctx.pos, [&](Color c) {
+			return ctx.pos.pieces[c][QUEEN] ? 100.0f : 0.0f;
+		});
+	}
+
+	//@return: all queens
+	EvidenceBitboards queenOnBoardEvidence(const EvalContext& ctx) {
+		return ch::evidence(ctx.pos, [&](Color c) {
+			return ctx.pos.pieces[c][QUEEN];
+		});
+	}
+
+	//@return: has a queen (0/1)
+	RawValues queenOnBoardRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(ctx.pos.pieces[c][QUEEN] != 0) };
+		});
+	}
 }
