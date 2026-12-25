@@ -1,43 +1,72 @@
 #include "PrincipleFunctions.hpp"
 
-#include "DataTypes.hpp"
 #include "EngineTypes.hpp"
+#include "PrincipleHelpers.hpp"
+
+using enum ComponentId;
 
 
 namespace principles {
-	float createThreats(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult createThreats(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ THREATS_MVV_LVA, 1.0f },
+			{ SAFE_CHECKS, 0.5f },
+		});
 	}
 
-	float tempoWinningMoves(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult tempoWinningMoves(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PAWN_HARASSMENT, 0.5f },
+			{ THREATS_MVV_LVA, 0.5f },
+			{ SAFE_CHECKS, 0.5f },
+		});
 	}
 
-	float ruleOfPlusTwo(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult ruleOfPlusTwo(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ KING_ATTACKERS, 1.0f },
+			{ KING_DEFENDERS, 1.0f },
+		});
 	}
 
-	float keepAttackers(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult keepAttackers(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ KING_HARASSERS, 1.0f },
+			{ ATTACKER_DISTANCE, 0.5f },
+		});
 	}
 
-	float coordinateAttackers(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult coordinateAttackers(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ ATTACKER_COORDINATION, 1.0f },
+			{ ATTACKER_DISTANCE, 0.25f },
+		});
 	}
 
-	float lockDownCenter(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult lockDownCenter(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ CENTER_CONTROL, 0.5f },
+			{ KING_ATTACKERS, 0.5f },
+		});
 	}
 
-	float openUpCenter(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult openUpCenter(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PAWN_STORM_STRENGTH, 0.5f },
+			{ PAWN_BREAKS, 0.5f },
+			{ PAWN_LEVERS, 0.5f },
+		});
 	}
 
-	float rookLifts(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult rookLifts(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ LIFTED_ROOK, 1.0f },
+		});
 	}
 
-	float fAndHPawnStorms(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult fAndHPawnStorms(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PAWN_STORM_STRENGTH, 1.0f },
+		});
 	}
 }

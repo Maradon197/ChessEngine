@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string_view>
 #include <optional>
+#include <vector>
 
 #include "DataTypes.hpp"
 
@@ -50,7 +51,6 @@ constexpr PrincipleFocusFlags operator|(PrincipleFocus a, PrincipleFocus b) { re
 //		final output vector!
 enum class PrincipleId {
 	//Development
-	THIS_RETURNS_ZERO_POINT_FIVE,
 	DEVELOP_KNIGHTS_BEFORE_BISHOPS,
 	DONT_MOVE_SAME_PIECE_TWICE,
 	NO_EARLY_QUEEN_MOVES,
@@ -224,25 +224,21 @@ struct EvalContext {
 	const Position& pos;
 };
 
-
-//@return: float[-1,+1] in the perspective of the side to move
-using PrincipleEvalFunction = float (*)(const EvalContext&);
 using EvalValue = float;
 
 
-//TODO: use std::optional for this
-struct PrincipleInfo {
-	PrincipleId id = PrincipleId::COUNT;	//primary key
-	std::string_view title;
-	std::string_view imagePath;
-	int spotElo = 0;
-	std::string_view description;
-	std::string_view explanation;	//optional
-	GamePartFlags gamePart;			//empty = unset
-	PrincipleFocusFlags focus;		//empty = unset
-	PrincipleEvalFunction calculateScore = nullptr;
+//vector with one entry per value of an enum (E needs COUNT), accessed by that enum: results[ComponentId::PINS]
+template <typename E, typename T>
+class EnumVector {
+private:
+	std::vector<T> values = std::vector<T>(static_cast<std::size_t>(E::COUNT));
+public:
+	T& operator[](E id) { return values[static_cast<std::size_t>(id)]; }
+	const T& operator[](E id) const { return values[static_cast<std::size_t>(id)]; }
 };
 
+
+//COMPONENTS
 
 struct EvidenceBitboards {
 	Bitboard ownSquares = 0;
@@ -255,9 +251,11 @@ using ComponentEvalFunction = float (*)(const EvalContext&);
 using ComponentEvidenceFunction = EvidenceBitboards (*)(const EvalContext&);
 
 struct ComponentResult {
-	float score;
-	std::optional<EvidenceBitboards> evidence;
+	float score = 0.0f;
+	std::optional<EvidenceBitboards> evidence;	//empty if only the scores were calculated
 };
+
+using ComponentResults = EnumVector<ComponentId, ComponentResult>;
 
 struct ComponentInfo {
 	ComponentId id = ComponentId::COUNT;
@@ -266,6 +264,42 @@ struct ComponentInfo {
 	ComponentEvidenceFunction gatherEvidence = nullptr;
 
 	Bitboard scope = 0;	//idea: if nothing inside the scope changed (~ pos.totalOccupancy & scope), dont re-calc!
+
+	bool isSigned = true;	//false: describes the position, same value for both sides -> must not be part of a principle's sum
+};
+
+
+//PRINCIPLES
+
+struct ComponentWeight {
+	ComponentId id = ComponentId::COUNT;
+	float weight = 0.0f;
+};
+
+struct PrincipleEvidence {
+	ComponentId component = ComponentId::COUNT;	//who found it, e.g. for one color per component
+	EvidenceBitboards bitboards;
+};
+
+struct PrincipleResult {
+	float score = 0.0f;	//[-100, 100] in the perspective of the side to move
+	std::vector<PrincipleEvidence> evidence;	//one entry per component, empty if only the scores were calculated
+};
+
+using PrincipleResults = EnumVector<PrincipleId, PrincipleResult>;
+using PrincipleEvalFunction = PrincipleResult (*)(const ComponentResults&);
+
+//TODO: use std::optional for this
+struct PrincipleInfo {
+	PrincipleId id = PrincipleId::COUNT;	//primary key
+	std::string_view title;
+	std::string_view imagePath;
+	int spotElo = 0;
+	std::string_view description;
+	std::string_view explanation;	//optional
+	GamePartFlags gamePart;			//empty = unset
+	PrincipleFocusFlags focus;		//empty = unset
+	PrincipleEvalFunction evaluate = nullptr;
 };
 
 #endif //!INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP

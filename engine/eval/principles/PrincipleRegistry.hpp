@@ -9,21 +9,11 @@
 
 #include "PrincipleFunctions.hpp"
 
-std::array<float, size_t(PrincipleId::COUNT)> evaluateAll(const EvalContext& ctx);
+//components: from evaluateAllScores or evaluateAllScoresWithEvidence (then the principles have evidence too)
+PrincipleResults evaluateAllPrinciples(const ComponentResults& components);
 
 inline constexpr std::array PRINCIPLES = {
 	//Development
-	PrincipleInfo{
-		.id = PrincipleId::THIS_RETURNS_ZERO_POINT_FIVE,
-		.title = "Test function: return 0.5f",
-		.imagePath = "",
-		.spotElo = 600,
-		.description = "This is the description",
-		.gamePart = GamePart::OPENING,
-		.focus = PrincipleFocus::STRATEGY,
-		.calculateScore = principles::thisReturnsZeroPointFive,
-	},
-
 	PrincipleInfo{
 		.id = PrincipleId::DEVELOP_KNIGHTS_BEFORE_BISHOPS,
 		.title = "Develop knights before bishops",
@@ -32,7 +22,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Bishops are more valuable down the line",
 		.gamePart = GamePart::OPENING,
 		.focus = PrincipleFocus::KNIGHT | PrincipleFocus::BISHOP | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::developKnightsBeforeBishops,
+		.evaluate = principles::developKnightsBeforeBishops,
 	},
 
 	PrincipleInfo{
@@ -43,7 +33,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Developing other pieces has more value",
 		.gamePart = GamePart::OPENING,
 		.focus = PrincipleFocus::COORDINATION,
-		.calculateScore = principles::dontMoveSamePieceTwice,
+		.evaluate = principles::dontMoveSamePieceTwice,
 	},
 
 	PrincipleInfo{
@@ -54,7 +44,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Developing pieces gains space more sustainably",
 		.gamePart = GamePart::OPENING,
 		.focus = PrincipleFocus::QUEEN,
-		.calculateScore = principles::noEarlyQueenMoves,
+		.evaluate = principles::noEarlyQueenMoves,
 	},
 
 	PrincipleInfo{
@@ -65,7 +55,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Castling gets your king to safety",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::KING,
-		.calculateScore = principles::castleOftenEarly,
+		.evaluate = principles::castleOftenEarly,
 	},
 
 	PrincipleInfo{
@@ -76,7 +66,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Centralizing your rooks supports your position",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::ROOK | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::centralizeRooks,
+		.evaluate = principles::centralizeRooks,
 	},
 
 	PrincipleInfo{
@@ -87,7 +77,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Remove pressure from your knights",
 		.gamePart = GamePart::OPENING,
 		.focus = PrincipleFocus::KNIGHT | PrincipleFocus::BISHOP | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::unpinKnightsWithBishops,
+		.evaluate = principles::unpinKnightsWithBishops,
 	},
 
 	PrincipleInfo{
@@ -98,7 +88,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Creating fianchettos can be a good alternative for developing bishops to a strong diagonal",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::BISHOP,
-		.calculateScore = principles::fianchettoSquares,
+		.evaluate = principles::fianchettoSquares,
 	},
 
 
@@ -111,7 +101,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Controlling central space eases development",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::SPACE,
-		.calculateScore = principles::contestTheCenter,
+		.evaluate = principles::contestTheCenter,
 	},
 
 	PrincipleInfo{
@@ -122,7 +112,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Forcing back opponent's pieces gains space",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::SPACE,
-		.calculateScore = principles::kickOutPieces,
+		.evaluate = principles::kickOutPieces,
 	},
 
 	PrincipleInfo{
@@ -133,7 +123,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Restricting your opponent's movement gains you space",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::SPACE,
-		.calculateScore = principles::takePawnSpace,
+		.evaluate = principles::takePawnSpace,
 	},
 
 	PrincipleInfo{
@@ -144,7 +134,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Pushing C and D pawns together allows for a strong center while your king stays safe",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::cAndDPawnsTogether,
+		.evaluate = principles::cAndDPawnsTogether,
 	},
 
 
@@ -157,7 +147,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Strong pawn chains restrict your opponent's possibilities",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::SPACE | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::strongPawnChains,
+		.evaluate = principles::strongPawnChains,
 	},
 
 	PrincipleInfo{
@@ -168,7 +158,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Doubled pawns are easy targets since they defend themselves badly",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::avoidUninfluentialDoubledPawns,
+		.evaluate = principles::avoidUninfluentialDoubledPawns,
 	},
 
 	PrincipleInfo{
@@ -179,7 +169,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Sometimes, doubled pawns can create momentary positional strengths",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::allowInfluentialDoubledPawns,
+		.evaluate = principles::allowInfluentialDoubledPawns,
 	},
 
 	PrincipleInfo{
@@ -190,7 +180,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Use pawn breaks to strategically weaken your opponent's footing",
 		.gamePart = GamePart::MIDGAME,
 		.focus = PrincipleFocus::PAWN,
-		.calculateScore = principles::pawnBreaks,
+		.evaluate = principles::pawnBreaks,
 	},
 
 	PrincipleInfo{
@@ -201,7 +191,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Weak backwards pawns can become targets for your attack",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::attackBackwardsPawns,
+		.evaluate = principles::attackBackwardsPawns,
 	},
 
 	PrincipleInfo{
@@ -212,7 +202,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Disallow counterplay around the positional weakness",
 		.gamePart = GamePart::MIDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::blockIsolatedPawns,
+		.evaluate = principles::blockIsolatedPawns,
 	},
 
 	PrincipleInfo{
@@ -223,7 +213,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "The king is usually safer with these pawns",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::SPACE,
-		.calculateScore = principles::keepKingFilesClosed,
+		.evaluate = principles::keepKingFilesClosed,
 	},
 
 	PrincipleInfo{
@@ -234,7 +224,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Making an escape square stops back rank attacks",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::SPACE,
-		.calculateScore = principles::createKingLuft,
+		.evaluate = principles::createKingLuft,
 	},
 
 
@@ -247,7 +237,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Outposts are dominant positions for your knights",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::KNIGHT | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::outpostSquares,
+		.evaluate = principles::outpostSquares,
 	},
 
 	PrincipleInfo{
@@ -258,7 +248,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Counterintuitive backwards moves may allow you to place knights on more active squares",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::KNIGHT | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::knightReroutes,
+		.evaluate = principles::knightReroutes,
 	},
 
 	PrincipleInfo{
@@ -269,7 +259,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Having a queen and bishop on the same diagonal can apply lots of pressure",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::BISHOP | PrincipleFocus::QUEEN | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::bishopQueenBatteries,
+		.evaluate = principles::bishopQueenBatteries,
 	},
 
 	PrincipleInfo{
@@ -280,7 +270,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Pinned pieces can't move freely and become easy targets",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::BISHOP | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::createPins,
+		.evaluate = principles::createPins,
 	},
 
 	PrincipleInfo{
@@ -291,7 +281,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Open files give your rooks full reach into the enemy position",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::ROOK | PrincipleFocus::SPACE,
-		.calculateScore = principles::rooksOnOpenFiles,
+		.evaluate = principles::rooksOnOpenFiles,
 	},
 
 	PrincipleInfo{
@@ -302,7 +292,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "A single pawn in the way still lets your rook pressure valuable targets behind it",
 		.gamePart = GamePart::MIDGAME | GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::ROOK | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::rooksOnSemiOpenFiles,
+		.evaluate = principles::rooksOnSemiOpenFiles,
 	},
 
 
@@ -315,7 +305,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Creating threats to the enemy king, pieces or position is the only way to win",
 		.gamePart = GamePart::OPENING | GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::STRATEGY,
-		.calculateScore = principles::createThreats,
+		.evaluate = principles::createThreats,
 	},
 
 	PrincipleInfo{
@@ -326,7 +316,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Momentum allows you to take control over the game",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::STRATEGY,
-		.calculateScore = principles::tempoWinningMoves,
+		.evaluate = principles::tempoWinningMoves,
 	},
 
 	PrincipleInfo{
@@ -337,7 +327,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "A successful attack usually requires at least 2 more attackers than defenders",
 		.gamePart = GamePart::MIDGAME,
 		.focus = PrincipleFocus::COORDINATION,
-		.calculateScore = principles::ruleOfPlusTwo,
+		.evaluate = principles::ruleOfPlusTwo,
 	},
 
 	PrincipleInfo{
@@ -348,7 +338,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Without sufficient material presence, your attack can be stopped easily",
 		.gamePart = GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::STRATEGY,
-		.calculateScore = principles::keepAttackers,
+		.evaluate = principles::keepAttackers,
 	},
 
 	PrincipleInfo{
@@ -359,7 +349,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Bring and coordinate your attackers to overwhelm the enemy position",
 		.gamePart = GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::COORDINATION,
-		.calculateScore = principles::coordinateAttackers,
+		.evaluate = principles::coordinateAttackers,
 	},
 
 	PrincipleInfo{
@@ -370,7 +360,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Lock down the center to avoid enemy counterplay",
 		.gamePart = GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::COORDINATION,
-		.calculateScore = principles::lockDownCenter,
+		.evaluate = principles::lockDownCenter,
 	},
 
 	PrincipleInfo{
@@ -381,7 +371,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Open up the center to create a big attack",
 		.gamePart = GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::COORDINATION,
-		.calculateScore = principles::openUpCenter,
+		.evaluate = principles::openUpCenter,
 	},
 
 	PrincipleInfo{
@@ -392,7 +382,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Bring rooks to the attack using C- and F- file",
 		.gamePart = GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::ROOK | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::rookLifts,
+		.evaluate = principles::rookLifts,
 	},
 
 	PrincipleInfo{
@@ -403,7 +393,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "F and H pawn pushes apply pressure and take space from the opponent's kingside",
 		.gamePart = GamePart::ATTACKING_MIDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::SPACE | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::fAndHPawnStorms,
+		.evaluate = principles::fAndHPawnStorms,
 	},
 
 
@@ -416,7 +406,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "It's the simplest way to convert a winning position",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::STRATEGY,
-		.calculateScore = principles::tradeWhenUpMaterial,
+		.evaluate = principles::tradeWhenUpMaterial,
 	},
 
 	PrincipleInfo{
@@ -427,7 +417,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Without queens, the king is safe enough to become a strong attacking piece",
 		.gamePart = GamePart::ENDGAME,
 		.focus = PrincipleFocus::KING | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::activateKingWithoutQueens,
+		.evaluate = principles::activateKingWithoutQueens,
 	},
 
 	PrincipleInfo{
@@ -438,7 +428,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "A king on the back rank is passive and vulnerable to back rank mates",
 		.gamePart = GamePart::ENDGAME,
 		.focus = PrincipleFocus::KING | PrincipleFocus::SPACE,
-		.calculateScore = principles::kingOffBackRank,
+		.evaluate = principles::kingOffBackRank,
 	},
 
 	PrincipleInfo{
@@ -449,7 +439,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Passed pawns tie down enemy pieces and threaten to promote",
 		.gamePart = GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::createPassedPawns,
+		.evaluate = principles::createPassedPawns,
 	},
 
 	PrincipleInfo{
@@ -460,7 +450,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Every step closer to promotion forces your opponent to react",
 		.gamePart = GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN,
-		.calculateScore = principles::pushPassedPawns,
+		.evaluate = principles::pushPassedPawns,
 	},
 
 	PrincipleInfo{
@@ -471,7 +461,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "A rook behind a passed pawn gains activity with every push",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::ROOK | PrincipleFocus::COORDINATION,
-		.calculateScore = principles::rooksBehindPassedPawns,
+		.evaluate = principles::rooksBehindPassedPawns,
 	},
 
 	PrincipleInfo{
@@ -482,7 +472,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Placing a piece in front of a passed pawn restricts your opponent's play",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::KNIGHT | PrincipleFocus::BISHOP | PrincipleFocus::SPACE,
-		.calculateScore = principles::blockadeSquares,
+		.evaluate = principles::blockadeSquares,
 	},
 
 	PrincipleInfo{
@@ -493,7 +483,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "A blockading bishop that no knight attacks is hard to remove",
 		.gamePart = GamePart::MIDGAME | GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::BISHOP | PrincipleFocus::SPACE,
-		.calculateScore = principles::bishopBlockadeSquares,
+		.evaluate = principles::bishopBlockadeSquares,
 	},
 
 	PrincipleInfo{
@@ -504,7 +494,7 @@ inline constexpr std::array PRINCIPLES = {
 		.description = "Push to promotion squares unavailable to that bishop",
 		.gamePart = GamePart::ENDGAME,
 		.focus = PrincipleFocus::PAWN | PrincipleFocus::BISHOP | PrincipleFocus::STRATEGY,
-		.calculateScore = principles::pushBadBishopPawns,
+		.evaluate = principles::pushBadBishopPawns,
 	},
 };
 
@@ -524,9 +514,9 @@ namespace principle_registry_checks {
 		return true;
 	}
 
-	consteval bool allHaveScoreFunction() {
+	consteval bool allHaveEvaluateFunction() {
 		for (const PrincipleInfo& principle : PRINCIPLES) {
-			if (principle.calculateScore == nullptr) return false;
+			if (principle.evaluate == nullptr) return false;
 		}
 		return true;
 	}
@@ -536,8 +526,8 @@ static_assert(PRINCIPLES.size() == static_cast<std::size_t>(PrincipleId::COUNT),
 	"engine/eval/principles/PrincipleRegistry.hpp:every PrincipleId needs exactly one entry in PRINCIPLES");
 static_assert(principle_registry_checks::idsMatchIndices(), 
 	"engine/eval/principles/PrincipleRegistry.hpp: PRINCIPLES must be in the same order as PrincipleId");
-static_assert(principle_registry_checks::allHaveScoreFunction(), 
-	"engine/eval/principles/PrincipleRegistry.hpp: every principle needs a calculateScore function");
+static_assert(principle_registry_checks::allHaveEvaluateFunction(), 
+	"engine/eval/principles/PrincipleRegistry.hpp: every principle needs an evaluate function");
 static_assert(principle_registry_checks::allHaveGamePartAndFocus(), 
 	"engine/eval/principles/PrincipleRegistry.hpp: every principle needs at least one gamePart and focus");
 

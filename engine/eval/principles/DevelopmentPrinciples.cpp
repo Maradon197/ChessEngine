@@ -1,39 +1,54 @@
 #include "PrincipleFunctions.hpp"
 
-#include "DataTypes.hpp"
 #include "EngineTypes.hpp"
+#include "PrincipleHelpers.hpp"
+
+using enum ComponentId;
 
 
 namespace principles {
-	float thisReturnsZeroPointFive(const EvalContext&) {
-		return 0.6f;	//comedy
+	PrincipleResult developKnightsBeforeBishops(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ KNIGHTS_DEVELOPED, 1.0f },
+			{ BISHOPS_DEVELOPED, 0.5f },
+		});
 	}
 
-	float developKnightsBeforeBishops(const EvalContext&) {
-		return 0.0f;
+	//TODO: needs the game history
+	PrincipleResult dontMoveSamePieceTwice(const ComponentResults&) {
+		return {};
 	}
 
-	float dontMoveSamePieceTwice(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult noEarlyQueenMoves(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ QUEEN_EXPOSURE, 1.0f },
+		});
 	}
 
-	float noEarlyQueenMoves(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult castleOftenEarly(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ KING_CENTRALITY, -1.5f },
+			{ PAWNS_IN_FRONT_OF_KING, 0.5f },
+			{ KING_CAN_CASTLE, 0.15f },
+		});
 	}
 
-	float castleOftenEarly(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult centralizeRooks(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ CENTRAL_ROOKS, 1.0f },
+			{ CONNECTED_ROOKS, 0.5f },
+		});
 	}
 
-	float centralizeRooks(const EvalContext&) {
-		return 0.0f;
+	//TODO: no component measures unpinning
+	PrincipleResult unpinKnightsWithBishops(const ComponentResults&) {
+		return {};
 	}
 
-	float unpinKnightsWithBishops(const EvalContext&) {
-		return 0.0f;
-	}
-
-	float fianchettoSquares(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult fianchettoSquares(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ FIANCHETTOED_BISHOPS, 1.0f },
+			{ LONG_DIAGONALS, 0.5f },
+		});
 	}
 }

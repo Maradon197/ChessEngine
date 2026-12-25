@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "AttackDetector.hpp"
+#include "ComponentRegistry.hpp"
 #include "Fen.hpp"
 #include "MoveBits.hpp"
 #include "MoveNotation.hpp"
@@ -53,8 +54,14 @@ int getPieceType(const Position& position, Color color, Square square) {
 	return -1;
 }
 
-bool isTestPrinciple(std::size_t index) {
-	return PRINCIPLES[index].calculateScore == principles::thisReturnsZeroPointFive;
+//only the scores, no evidence: this runs for many positions that are never shown
+std::array<float, MoveExplainer::PRINCIPLE_COUNT> getPrincipleScores(const Position& position) {
+	const PrincipleResults results = evaluateAllPrinciples(evaluateAllScores(EvalContext{position}));
+	std::array<float, MoveExplainer::PRINCIPLE_COUNT> scores{};
+	for (const PrincipleInfo& principle : PRINCIPLES) {
+		scores[static_cast<std::size_t>(principle.id)] = results[principle.id].score;
+	}
+	return scores;
 }
 
 bool isSamePosition(const Position& first, const Position& second) {
@@ -115,7 +122,7 @@ std::vector<Move> findExchange(const BoardState& board, LegalMoveGenerator& gene
 
 //the principle's value in position, from color's view
 float getPrincipleValue(std::size_t principle, const Position& position, Color color) {
-	const float value = PRINCIPLES[principle].calculateScore(EvalContext{position});
+	const float value = PRINCIPLES[principle].evaluate(evaluateAllScores(EvalContext{position})).score;
 	return position.side_to_move == color ? value : -value;
 }
 
@@ -146,7 +153,7 @@ MoveExplainer::PositionAnalysis MoveExplainer::analyse(const BoardState& board, 
 	PositionAnalysis analysis;
 	analysis.position = board.getPosition();
 	const Color mover = analysis.position.side_to_move;
-	analysis.before = evaluateAll(EvalContext{analysis.position});
+	analysis.before = getPrincipleScores(analysis.position);
 	const int materialBefore = getMaterialBalance(analysis.position, mover);
 
 	BoardState work = board;
@@ -161,7 +168,7 @@ MoveExplainer::PositionAnalysis MoveExplainer::analyse(const BoardState& board, 
 			after.makeMove(capture);
 		}
 		const Position& settled = after.getPosition();
-		const Vector values = evaluateAll(EvalContext{settled});
+		const Vector values = getPrincipleScores(settled);
 		const float sign = settled.side_to_move == mover ? 1.0f : -1.0f;	//the values are from the side to move's view
 
 		MoveDeltas deltas;
@@ -282,7 +289,6 @@ MoveExplanation MoveExplainer::explain(const BoardState& board, Move move, const
 
 	const Vector& scales = getScales();
 	for (std::size_t principle = 0; principle < PRINCIPLE_COUNT; ++principle) {
-		if (isTestPrinciple(principle)) continue;
 		if (!enabled[principle]) {
 			explanation.allPrinciplesEnabled = false;
 			continue;
@@ -351,9 +357,7 @@ MoveExplainer::Illustration MoveExplainer::illustrate(const BoardState& board, M
 				if (candidate.deltas[principle] < best - TIE_MARGIN) continue;
 				float overall = 0;
 				for (std::size_t other = 0; other < PRINCIPLE_COUNT; ++other) {
-					if (!isTestPrinciple(other)) {
-						overall += (candidate.deltas[other] - current.baseline[other]) / scales[other];
-					}
+					overall += (candidate.deltas[other] - current.baseline[other]) / scales[other];
 				}
 				if (overall > bestOverall) {
 					bestOverall = overall;

@@ -3,6 +3,7 @@
 #include <limits>
 
 #include "Evaluator.hpp"
+#include "ComponentRegistry.hpp"
 #include "PrincipleRegistry.hpp"
 
 #include "Fen.hpp"
@@ -112,28 +113,30 @@ CheckResult checkPrinciples(Context& context) {
 	struct Row { std::string title; double ns = 0; float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest(); bool broken = false; };
 	std::vector<Row> rows;
 	int varying = 0, broken = 0;
-	double totalNs = 0;
-	for (const PrincipleInfo& principle : PRINCIPLES) {
-		if (context.cancelled()) break;
-		Row row{ std::string(principle.title) };
-		if (!principle.calculateScore) { row.broken = true; rows.push_back(row); ++broken; continue; }
-		for (const Position& pos : positions) {
-			const EvalContext evalContext{ pos };
-			const float value = principle.calculateScore(evalContext);
+	double totalNs = 0, componentNs = 0;
+	for (const PrincipleInfo& principle : PRINCIPLES) rows.push_back(Row{ std::string(principle.title) });
+	for (std::size_t i = 0; i < positions.size() && !context.cancelled(); ++i) {
+		//the components are calculated once per position, every principle is only a sum of them
+		const EvalContext evalContext{ positions[i] };
+		const ComponentResults components = evaluateAllScores(evalContext);
+		const bool timed = i >= positions.size() - getTestPositions().size();	//timing on a handful of positions is enough
+		if (timed) componentNs += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(evaluateAllScores(evalContext)[ComponentId::CENTER_CONTROL].score)); }, 2);
+		for (std::size_t p = 0; p < PRINCIPLES.size(); ++p) {
+			Row& row = rows[p];
+			const float value = PRINCIPLES[p].evaluate(components).score;
 			if (!std::isfinite(value) || value < -100.0f || value > 100.0f) row.broken = true;
 			row.low = std::min(row.low, value);
 			row.high = std::max(row.high, value);
+			if (timed) row.ns += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(PRINCIPLES[p].evaluate(components).score * 1000)); }, 2);
 		}
-		//timing on a handful of positions is enough
-		for (std::size_t i = positions.size() - getTestPositions().size(); i < positions.size(); ++i) {
-			const EvalContext evalContext{ positions[i] };
-			row.ns += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(principle.calculateScore(evalContext) * 1000)); }, 2);
-		}
+	}
+	componentNs /= static_cast<double>(getTestPositions().size());
+	totalNs = componentNs;
+	for (Row& row : rows) {
 		row.ns /= static_cast<double>(getTestPositions().size());
 		totalNs += row.ns;
 		if (row.low != row.high) ++varying;
 		if (row.broken) ++broken;
-		rows.push_back(row);
 	}
 
 	BarChart chart{ "Cost per principle", "implemented principles · log scale", true, true, {}, ValueKind::NANOSECONDS };
@@ -158,7 +161,7 @@ CheckResult checkPrinciples(Context& context) {
 	result.metrics.push_back({ "eval.principles.implemented", "Principles with varying output", static_cast<double>(varying), "", false });
 	result.metrics.push_back({ "eval.principles.ns.total", "All principles, one position", totalNs, "ns", true });
 	result.status = broken ? Status::FAIL : Status::INFO;
-	result.summary = std::to_string(varying) + " of " + std::to_string(rows.size()) + " principles give varying output; all of them together cost " + formatNs(totalNs) + " per position"
+	result.summary = std::to_string(varying) + " of " + std::to_string(rows.size()) + " principles give varying output; together with the components they need they cost " + formatNs(totalNs) + " per position"
 		+ (broken ? ", " + std::to_string(broken) + " out of [-100, 100] or NaN" : "");
 	return result;
 }

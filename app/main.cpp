@@ -21,6 +21,7 @@
 #include "AttackDetector.hpp"
 #include "AttackTables.hpp"
 #include "BoardState.hpp"
+#include "ComponentRegistry.hpp"
 #include "Doorman.hpp"
 #include "GameLibrary.hpp"
 #include "LegalMoveGenerator.hpp"
@@ -28,6 +29,7 @@
 #include "MainWindow.hpp"
 #include "MoveExplainer.hpp"
 #include "MoveNotation.hpp"
+#include "PrincipleRegistry.hpp"
 #include "RheaVersion.hpp"
 #include "TutorialOverlay.hpp"
 
@@ -373,6 +375,8 @@ int main(int argc, char* argv[]) {
 	//the tint doesn't run back and forth through the shallow depths
 	int settledDepth = 0;
 	int reachedDepth = 0;	//the depth the running (or last) analysis search has finished
+	ComponentResults componentResults;	//analysis: scores and evidence for the shown position, calculated once per position
+	PrincipleResults principleResults;	//made from componentResults, one bitboard set per component
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
 	std::function<void()> updateExplanations;	//below: why the arrows' moves are good, while the engine's arrow is shown
 	ExplanationPick explanationPick;	//the principle row of the card whose meaning the board shows, move 0: none
@@ -418,10 +422,20 @@ int main(int argc, char* argv[]) {
 		doorman.setGameStatus(board.getGameStatus(legalMoveGenerator.generateLegalMovesInPosition(position, board)));
 	};
 
+	//analysis: every component once for the core's position, the principles are only sums of them
+	const auto updatePrinciples = [&] {
+		if (window.getViewMode() != ViewMode::ANALYSIS) {
+			return;
+		}
+		componentResults = evaluateAllScoresWithEvidence(EvalContext{board.getPosition()});
+		principleResults = evaluateAllPrinciples(componentResults);
+	};
+
 	//the core's position changed: the engine's arrow is outdated right away, the score once a new one is overdue
 	const auto onPositionChanged = [&] {
 		showControlValues();
 		showEvaluation(doorman, board, evaluator);
+		updatePrinciples();
 		legalMoves.count = 0;
 		++positionVersion;
 		updateGameStatus();
@@ -867,6 +881,7 @@ int main(int argc, char* argv[]) {
 		engineArrowMove = 0;
 		explanationPick = {};
 		doorman.clearExplanationPick();
+		updatePrinciples();
 		updateExplanations();
 		updatePremoveSide();
 		updateControlTint();
@@ -956,6 +971,7 @@ int main(int argc, char* argv[]) {
 	});
 
 	window.show();
+	updatePrinciples();
 	requestSearch();	//the analysis of the starting position
 	//first start, or the marker file next to the saved games is gone or was changed
 	if (!TutorialOverlay::isMarkerCurrent()) {

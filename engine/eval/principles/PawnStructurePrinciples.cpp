@@ -1,39 +1,62 @@
 #include "PrincipleFunctions.hpp"
 
-#include "DataTypes.hpp"
 #include "EngineTypes.hpp"
+#include "PrincipleHelpers.hpp"
+
+using enum ComponentId;
 
 
 namespace principles {
-	float strongPawnChains(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult strongPawnChains(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PAWN_CHAINS, 1.0f },
+			{ BASE_CONTROL, 0.5f },
+		});
 	}
 
-	float avoidUninfluentialDoubledPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult avoidUninfluentialDoubledPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ DOUBLED_PAWNS, 1.0f },
+		});
 	}
 
-	float allowInfluentialDoubledPawns(const EvalContext&) {
-		return 0.0f;
+	//TODO: no component measures the influence of doubled pawns
+	PrincipleResult allowInfluentialDoubledPawns(const ComponentResults&) {
+		return {};
 	}
 
-	float pawnBreaks(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult pawnBreaks(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PAWN_BREAKS, 1.0f },
+			{ PAWN_LEVERS, 0.5f },
+		});
 	}
 
-	float attackBackwardsPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult attackBackwardsPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ BACKWARDS_PAWNS, 1.0f },
+			{ PRESSURE_ON_WEAKNESS, 0.5f },
+		});
 	}
 
-	float blockIsolatedPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult blockIsolatedPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ ISOLATED_PAWNS, 1.0f },
+			{ PRESSURE_ON_WEAKNESS, 0.5f },
+		});
 	}
 
-	float keepKingFilesClosed(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult keepKingFilesClosed(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ OPEN_FILES_AT_KING, 1.0f },
+			{ SEMI_OPEN_FILES_AT_KING, 0.5f },
+			{ PAWNS_IN_FRONT_OF_KING, 0.5f },
+		});
 	}
 
-	float createKingLuft(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult createKingLuft(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ KING_LUFT, 1.0f },
+		});
 	}
 }

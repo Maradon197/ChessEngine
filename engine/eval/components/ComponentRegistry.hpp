@@ -9,8 +9,8 @@
 
 #include "ComponentFunctions.hpp"
 
-std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScores(const EvalContext& ctx);
-std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScoresWithEvidence(const EvalContext& ctx);
+ComponentResults evaluateAllScores(const EvalContext& ctx);
+ComponentResults evaluateAllScoresWithEvidence(const EvalContext& ctx);
 
 inline constexpr std::array COMPONENTS = {
     //Order must match ComponentId in EngineTypes.hpp
@@ -166,7 +166,8 @@ inline constexpr std::array COMPONENTS = {
         .id = ComponentId::LOCKED_CENTER,
         .calculateScore = components::lockedCenterScore,
         .gatherEvidence = components::lockedCenterEvidence,
-        .scope = ~Bitboard{0}
+        .scope = ~Bitboard{0},
+        .isSigned = false
     },
     ComponentInfo {
         .id = ComponentId::BASE_CONTROL,
@@ -316,7 +317,8 @@ inline constexpr std::array COMPONENTS = {
         .id = ComponentId::OPPOSITE_COLOR_BISHOPS,
         .calculateScore = components::oppositeColorBishopsScore,
         .gatherEvidence = components::oppositeColorBishopsEvidence,
-        .scope = ~Bitboard{0}
+        .scope = ~Bitboard{0},
+        .isSigned = false
     },
     ComponentInfo {
         .id = ComponentId::BISHOP_MOBILITY,

@@ -1,43 +1,62 @@
 #include "PrincipleFunctions.hpp"
 
-#include "DataTypes.hpp"
 #include "EngineTypes.hpp"
+#include "PrincipleHelpers.hpp"
+
+using enum ComponentId;
 
 
 namespace principles {
-	float tradeWhenUpMaterial(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult tradeWhenUpMaterial(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ RELATIVE_LEAD, 1.0f },
+		});
 	}
 
-	float activateKingWithoutQueens(const EvalContext&) {
-		return 0.0f;
+	//TODO: needs an "only without queens" condition
+	PrincipleResult activateKingWithoutQueens(const ComponentResults&) {
+		return {};
 	}
 
-	float kingOffBackRank(const EvalContext&) {
-		return 0.0f;
+	//TODO: no component measures the back rank
+	PrincipleResult kingOffBackRank(const ComponentResults&) {
+		return {};
 	}
 
-	float createPassedPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult createPassedPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PASSED_PAWNS, 1.0f },
+			{ PASS_CANDIDATES, 0.5f },
+		});
 	}
 
-	float pushPassedPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult pushPassedPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PASSED_PAWN_ADVANCEMENT, 1.0f },
+			{ PASSED_PAWN_PATH, 0.5f },
+		});
 	}
 
-	float rooksBehindPassedPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult rooksBehindPassedPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ ROOKS_BEHIND_PASSED_PAWNS, 1.0f },
+		});
 	}
 
-	float blockadeSquares(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult blockadeSquares(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ BLOCKADE_SQUARES, 1.0f },
+		});
 	}
 
-	float bishopBlockadeSquares(const EvalContext&) {
-		return 0.0f;
+	//TODO: no component knows which pieces attack the blockader
+	PrincipleResult bishopBlockadeSquares(const ComponentResults&) {
+		return {};
 	}
 
-	float pushBadBishopPawns(const EvalContext&) {
-		return 0.0f;
+	PrincipleResult pushBadBishopPawns(const ComponentResults& components) {
+		return ph::weightedSum(components, {
+			{ PASSED_PAWNS_ON_BAD_BISHOP_COLOR, 1.0f },
+		});
 	}
 }
