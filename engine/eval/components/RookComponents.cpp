@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -54,6 +56,13 @@ namespace components {
 		});
 	}
 
+	//@return: rooks connected on a rank (0/1)
+	RawValues connectedRooksRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(connectedRooks(ctx.pos, c) != 0) };
+		});
+	}
+
 	//@return: +50 per rook on a file without any pawns
 	float rookOnOpenFileScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -65,6 +74,13 @@ namespace components {
 	EvidenceBitboards rookOnOpenFileEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return rooksOnFreeFiles(ctx.pos, c, false);
+		});
+	}
+
+	//@return: rooks on open files
+	RawValues rookOnOpenFileRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(rooksOnFreeFiles(ctx.pos, c, false))) };
 		});
 	}
 
@@ -82,6 +98,13 @@ namespace components {
 		});
 	}
 
+	//@return: rooks on semi-open files
+	RawValues rookOnSemiOpenFileRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(rooksOnFreeFiles(ctx.pos, c, true))) };
+		});
+	}
+
 	//@return: +50 per rook on the 7th rank if there are enemy pawns on it or the enemy king is on the 8th
 	float rookOnSeventhScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -93,6 +116,13 @@ namespace components {
 	EvidenceBitboards rookOnSeventhEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return rooksOnSeventh(ctx.pos, c);
+		});
+	}
+
+	//@return: rooks with a job on the 7th rank
+	RawValues rookOnSeventhRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(rooksOnSeventh(ctx.pos, c))) };
 		});
 	}
 
@@ -110,6 +140,13 @@ namespace components {
 		});
 	}
 
+	//@return: rooks on their 3rd rank
+	RawValues liftedRookRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(liftedRooks(ctx.pos, c))) };
+		});
+	}
+
 	//@return: per rook: 7 * (safe squares - 7), safe = no own piece on it and not attacked by an enemy pawn
 	float rookMobilityScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -124,6 +161,13 @@ namespace components {
 	EvidenceBitboards rookMobilityEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return ch::withMobility(ctx.pos, c, ctx.pos.pieces[c][ROOK]);
+		});
+	}
+
+	//@return: rooks, their safe squares together, safe squares of the least mobile one
+	RawValues rookMobilityRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return ch::countMobility(ctx.pos, c, ctx.pos.pieces[c][ROOK]);
 		});
 	}
 }

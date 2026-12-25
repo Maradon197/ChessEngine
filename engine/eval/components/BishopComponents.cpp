@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -50,6 +52,13 @@ namespace components {
 		});
 	}
 
+	//@return: fianchettoed bishops
+	RawValues fianchettoedBishopsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(fianchettoedBishops(ctx.pos, c))) };
+		});
+	}
+
 	//@return: per bishop: 12.5 * (own pawns on the other color - own pawns on its color), so a bishop pair cancels out
 	float goodBadBishopScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -75,6 +84,20 @@ namespace components {
 		});
 	}
 
+	//@return: own pawns on the color of a bishop, on the other color (summed over the bishops)
+	RawValues goodBadBishopRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 2> counts{};
+			Bitboard bishops = ctx.pos.pieces[c][BISHOP];
+			while (bishops) {
+				const int same_color = BB::popCount(pawnsOnBishopColor(ctx.pos, c, BB::popLSB(bishops)));
+				counts[0] += same_color;
+				counts[1] += BB::popCount(ctx.pos.pieces[c][PAWN]) - same_color;
+			}
+			return counts;
+		});
+	}
+
 	//@return: +100 for a light and a dark squared bishop
 	float bishopPairScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -89,6 +112,13 @@ namespace components {
 		});
 	}
 
+	//@return: bishop pair (0/1)
+	RawValues bishopPairRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(hasBishopPair(ctx.pos, c)) };
+		});
+	}
+
 	//@return: 100 if both sides have exactly one bishop, on opposite colors, else 0 (NOT signed: same value for both sides)
 	float oppositeColorBishopsScore(const EvalContext& ctx) {
 		return areBishopsOpposite(ctx.pos) ? 100.0f : 0.0f;
@@ -98,6 +128,13 @@ namespace components {
 	EvidenceBitboards oppositeColorBishopsEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return areBishopsOpposite(ctx.pos) ? ctx.pos.pieces[c][BISHOP] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: opposite color bishops (0/1, unsigned: own = enemy)
+	RawValues oppositeColorBishopsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color) {
+			return std::array{ int(areBishopsOpposite(ctx.pos)) };
 		});
 	}
 
@@ -115,6 +152,13 @@ namespace components {
 	EvidenceBitboards bishopMobilityEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return ch::withMobility(ctx.pos, c, ctx.pos.pieces[c][BISHOP]);
+		});
+	}
+
+	//@return: bishops, their safe squares together, safe squares of the least mobile one
+	RawValues bishopMobilityRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return ch::countMobility(ctx.pos, c, ctx.pos.pieces[c][BISHOP]);
 		});
 	}
 }

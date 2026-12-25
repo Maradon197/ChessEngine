@@ -1,6 +1,7 @@
 #include "ComponentFunctions.hpp"
 
 #include <algorithm>
+#include <array>
 
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
@@ -133,6 +134,13 @@ namespace components {
 		});
 	}
 
+	//@return: pawns defended by another pawn
+	RawValues pawnChainsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(ctx.pos.pieces[c][PAWN] & getAllPawnAttacks(c, ctx.pos.pieces[c][PAWN]))) };
+		});
+	}
+
 	//@return: -33 per pawn that has another own pawn in front of it on its file
 	float doubledPawnsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -144,6 +152,13 @@ namespace components {
 	EvidenceBitboards doubledPawnsEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return doubledPawns(ctx.pos, c);
+		});
+	}
+
+	//@return: pawns with another own pawn in front of them
+	RawValues doubledPawnsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(ctx.pos.pieces[c][PAWN] & BB::rearSpan(c, ctx.pos.pieces[c][PAWN]))) };
 		});
 	}
 
@@ -161,6 +176,13 @@ namespace components {
 		});
 	}
 
+	//@return: isolated pawns
+	RawValues isolatedPawnsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(ch::isolatedPawns(ctx.pos, c))) };
+		});
+	}
+
 	//@return: -33 per pawn (no a/h-pawn) whose neighbours are all ahead and whose next square is guarded by an enemy pawn
 	float backwardsPawnsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -175,6 +197,13 @@ namespace components {
 		});
 	}
 
+	//@return: backwards pawns
+	RawValues backwardsPawnsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(ch::backwardPawns(ctx.pos, c))) };
+		});
+	}
+
 	//@return: -33 per pawn island after the first one
 	float pawnIslandsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -186,6 +215,13 @@ namespace components {
 	EvidenceBitboards pawnIslandsEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return countPawnIslands(ctx.pos, c) > 1 ? ctx.pos.pieces[c][PAWN] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: pawn islands
+	RawValues pawnIslandsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ countPawnIslands(ctx.pos, c) };
 		});
 	}
 
@@ -205,6 +241,15 @@ namespace components {
 		});
 	}
 
+	//@return: passed pawns, how many of them have another one on a neighbour file
+	RawValues passedPawnsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const Bitboard passed = ch::passedPawns(ctx.pos, c);
+			const Bitboard connected = passed & BB::sideways(BB::fileFill(passed));
+			return std::array{ int(BB::popCount(passed)), int(BB::popCount(connected)) };
+		});
+	}
+
 	//@return: +100 if the c- and d-pawn stand side by side on the 4th rank or further
 	float cAndDPawnsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -216,6 +261,13 @@ namespace components {
 	EvidenceBitboards cAndDPawnsEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return cAndDPhalanx(ctx.pos, c);
+		});
+	}
+
+	//@return: c- and d-pawn side by side (0/1)
+	RawValues cAndDPawnsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(cAndDPhalanx(ctx.pos, c) != 0) };
 		});
 	}
 
@@ -244,6 +296,19 @@ namespace components {
 		});
 	}
 
+	//@return: attacks on weak enemy pawns by knights, bishops, rooks, queens
+	RawValues pressureOnWeaknessRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 4> counts{};
+			Bitboard weak = weakPawns(ctx.pos, !c);
+			while (weak) {
+				const auto attackers = ch::countOfficers(ctx.pos, c, attackersToSquare(BB::popLSB(weak), c, ctx.pos));
+				for (std::size_t i = 0; i < counts.size(); ++i) counts[i] += attackers[i];
+			}
+			return counts;
+		});
+	}
+
 	//@return: +20 per outpost: 4th-6th rank, defended by a pawn, never attackable by enemy pawns, no pawn on it
 	float outpostSquaresScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -255,6 +320,16 @@ namespace components {
 	EvidenceBitboards outpostSquaresEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return ch::outpostSquares(ctx.pos, c);
+		});
+	}
+
+	//@return: outposts on the 4th, 5th, 6th rank
+	RawValues outpostSquaresRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 3> counts{};
+			Bitboard outposts = ch::outpostSquares(ctx.pos, c);
+			while (outposts) ++counts[ch::relRank(c, BB::popLSB(outposts)) - 3];
+			return counts;
 		});
 	}
 
@@ -287,6 +362,15 @@ namespace components {
 		return result;
 	}
 
+	//@return: possible pawn breaks
+	RawValues pawnBreaksRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			int count = 0;
+			forEachPawnBreak(ctx.pos, c, [&](Square, Square) { ++count; });
+			return std::array{ count };
+		});
+	}
+
 	//@return: +50 per enemy pawn attacked by a pawn with more attackers than defenders (all pieces counted)
 	float pawnLeversScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -304,6 +388,13 @@ namespace components {
 			return (ctx.pos.pieces[c][PAWN] & BB::oneSquareBB(from)) && (leveredPawns(ctx.pos, c) & BB::oneSquareBB(to));
 		});
 		return result;
+	}
+
+	//@return: underdefended enemy pawns attacked by a pawn
+	RawValues pawnLeversRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(leveredPawns(ctx.pos, c))) };
+		});
 	}
 
 	//@return: +33 per unblocked pawn that is not passed yet, but has fewer enemy pawns guarding its way than own pawns helping (itself included)
@@ -324,6 +415,13 @@ namespace components {
 		});
 	}
 
+	//@return: candidates
+	RawValues passCandidatesRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(passCandidates(ctx.pos, c))) };
+		});
+	}
+
 	//@return: +5 / 10 / 20 / 45 / 80 per passed pawn on the 3rd / 4th / 5th / 6th / 7th rank
 	float passedPawnAdvancementScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -339,6 +437,16 @@ namespace components {
 	EvidenceBitboards passedPawnAdvancementEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return ch::passedPawns(ctx.pos, c) & ~ch::relative(c, BB::rankBB(1));
+		});
+	}
+
+	//@return: passed pawns on the 2nd, 3rd, 4th, 5th, 6th, 7th rank
+	RawValues passedPawnAdvancementRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 6> counts{};
+			Bitboard passed = ch::passedPawns(ctx.pos, c);
+			while (passed) ++counts[ch::relRank(c, BB::popLSB(passed)) - 1];
+			return counts;
 		});
 	}
 
@@ -366,6 +474,20 @@ namespace components {
 		});
 	}
 
+	//@return: own pieces, enemy pieces in the way of own passed pawns
+	RawValues passedPawnPathRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 2> counts{};
+			Bitboard passed = ch::passedPawns(ctx.pos, c);
+			while (passed) {
+				const Bitboard blockers = pathBlockers(ctx.pos, c, BB::popLSB(passed));
+				counts[0] += BB::popCount(blockers & ctx.pos.color_occupancy[c]);
+				counts[1] += BB::popCount(blockers & ctx.pos.color_occupancy[!c]);
+			}
+			return counts;
+		});
+	}
+
 	//@return: +50 per rook looking at a passed pawn (own or enemy) from behind
 	float rooksBehindPassedPawnsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -386,6 +508,17 @@ namespace components {
 		});
 	}
 
+	//@return: rooks behind own passed pawns, behind enemy passed pawns
+	RawValues rooksBehindPassedPawnsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 2> counts{};
+			forEachRookBehindPassedPawn(ctx.pos, c, [&](Square, Square pawn) {
+				++counts[(ctx.pos.pieces[c][PAWN] & BB::oneSquareBB(pawn)) ? 0 : 1];
+			});
+			return counts;
+		});
+	}
+
 	//@return: +50 per passed pawn whose promotion square the enemy's only bishop can never control
 	float passedPawnsOnBadBishopColorScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -398,6 +531,13 @@ namespace components {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			const Bitboard pawns = passedPawnsBishopCantStop(ctx.pos, c);
 			return pawns ? pawns | ctx.pos.pieces[!c][BISHOP] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: passed pawns the only enemy bishop can not stop
+	RawValues passedPawnsOnBadBishopColorRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(passedPawnsBishopCantStop(ctx.pos, c))) };
 		});
 	}
 }

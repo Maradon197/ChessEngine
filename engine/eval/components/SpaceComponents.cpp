@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -51,6 +53,19 @@ namespace components {
 		});
 	}
 
+	//@return: attacks on d4, e4, d5, e5 by pawns, knights, bishops, rooks, queens
+	RawValues centerControlRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 5> counts{};
+			Bitboard center = ch::CENTER;
+			while (center) {
+				const Bitboard attackers = attackersToSquare(BB::popLSB(center), c, ctx.pos);
+				for (int type = PAWN; type <= QUEEN; ++type) counts[type] += BB::popCount(attackers & ctx.pos.pieces[c][type]);
+			}
+			return counts;
+		});
+	}
+
 	//@return: 100 if the pawns on both the d- and the e-file block each other, else 0 (NOT signed: same value for both sides)
 	float lockedCenterScore(const EvalContext& ctx) {
 		return lockedCenterPawns(ctx.pos, WHITE) ? 100.0f : 0.0f;
@@ -60,6 +75,13 @@ namespace components {
 	EvidenceBitboards lockedCenterEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return lockedCenterPawns(ctx.pos, c);
+		});
+	}
+
+	//@return: center is locked (0/1, unsigned: own = enemy)
+	RawValues lockedCenterRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(lockedCenterPawns(ctx.pos, c) != 0) };
 		});
 	}
 
@@ -74,6 +96,13 @@ namespace components {
 	EvidenceBitboards baseControlEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return safeBase(ctx.pos, c);
+		});
+	}
+
+	//@return: unattacked squares behind the own pawn chains
+	RawValues baseControlRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(safeBase(ctx.pos, c))) };
 		});
 	}
 }

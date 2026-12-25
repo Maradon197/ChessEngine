@@ -247,8 +247,18 @@ struct EvidenceBitboards {
 	MoveList enemyMoves{};
 };
 
+//The plain counts behind a component: no weights, no clamp, both sides separate.
+//Network input. The same slot means the same thing in every position, unused slots stay 0
+constexpr std::size_t MAX_RAW_VALUES = 8;
+struct RawValues {
+	std::size_t count = 0;	//used slots per side
+	std::array<int, MAX_RAW_VALUES> own{};
+	std::array<int, MAX_RAW_VALUES> enemy{};
+};
+
 using ComponentEvalFunction = float (*)(const EvalContext&);
 using ComponentEvidenceFunction = EvidenceBitboards (*)(const EvalContext&);
+using ComponentRawFunction = RawValues (*)(const EvalContext&);
 
 struct ComponentResult {
 	float score = 0.0f;
@@ -262,6 +272,7 @@ struct ComponentInfo {
 
 	ComponentEvalFunction calculateScore = nullptr;
 	ComponentEvidenceFunction gatherEvidence = nullptr;
+	ComponentRawFunction gatherRawValues = nullptr;
 
 	Bitboard scope = 0;	//idea: if nothing inside the scope changed (~ pos.totalOccupancy & scope), dont re-calc!
 

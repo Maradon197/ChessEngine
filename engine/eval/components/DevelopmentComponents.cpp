@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -42,6 +44,13 @@ namespace components {
 		});
 	}
 
+	//@return: knights still at home
+	RawValues knightsDevelopedRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(undevelopedKnights(ctx.pos, c))) };
+		});
+	}
+
 	//@return: -50 per bishop still on its home square, 0 once they moved
 	float bishopsDevelopedScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -53,6 +62,13 @@ namespace components {
 	EvidenceBitboards bishopsDevelopedEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return undevelopedBishops(ctx.pos, c);
+		});
+	}
+
+	//@return: bishops still at home
+	RawValues bishopsDevelopedRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(undevelopedBishops(ctx.pos, c))) };
 		});
 	}
 
@@ -70,6 +86,13 @@ namespace components {
 		});
 	}
 
+	//@return: rooks on the d/e-file on their first two ranks
+	RawValues centralRooksRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(centralRooks(ctx.pos, c))) };
+		});
+	}
+
 	//@return: -25 per own knight / bishop still at home while the queen is beyond her 2nd rank, 0 if she is not
 	float queenExposureScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -84,6 +107,15 @@ namespace components {
 			const Bitboard queens = exposedQueens(ctx.pos, c);
 			const Bitboard at_home = undevelopedKnights(ctx.pos, c) | undevelopedBishops(ctx.pos, c);
 			return queens && at_home ? queens | at_home : Bitboard{ 0 };
+		});
+	}
+
+	//@return: queens beyond their 2nd rank, knights and bishops still at home in that case
+	RawValues queenExposureRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const Bitboard queens = exposedQueens(ctx.pos, c);
+			const Bitboard at_home = undevelopedKnights(ctx.pos, c) | undevelopedBishops(ctx.pos, c);
+			return std::array{ int(BB::popCount(queens)), queens ? int(BB::popCount(at_home)) : 0 };
 		});
 	}
 }

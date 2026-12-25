@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -80,6 +82,15 @@ namespace components {
 		});
 	}
 
+	//@return: blockading knights, bishops, rooks, queens, kings
+	RawValues blockadeSquaresRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const Bitboard pieces = blockaders(ctx.pos, c);
+			const auto officers = ch::countOfficers(ctx.pos, c, pieces);
+			return std::array{ officers[0], officers[1], officers[2], officers[3], int(BB::popCount(pieces & ctx.pos.pieces[c][KING])) };
+		});
+	}
+
 	//@return: +50 per enemy piece between a slider and a rook / queen / king worth more than both the slider and the piece
 	float pinsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -100,6 +111,17 @@ namespace components {
 					result |= BB::oneSquareBB(slider) | BB::oneSquareBB(blocker) | BB::oneSquareBB(target);
 			});
 			return result;
+		});
+	}
+
+	//@return: pins to a rook, queen, king
+	RawValues pinsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 3> counts{};
+			ch::forEachLineThroughOnePiece(ctx.pos, c, [&](Square, Square blocker, Square target) {
+				if (ch::isPin(ctx.pos, c, blocker, target)) ++counts[ch::pieceTypeAt(ctx.pos, target) - ROOK];
+			});
+			return counts;
 		});
 	}
 
@@ -126,6 +148,18 @@ namespace components {
 		});
 	}
 
+	//@return: x-rays through an own piece, through an enemy piece
+	RawValues xRayAttacksRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 2> counts{};
+			ch::forEachLineThroughOnePiece(ctx.pos, c, [&](Square, Square blocker, Square target) {
+				if (ch::isPin(ctx.pos, c, blocker, target)) return;
+				++counts[(ctx.pos.color_occupancy[c] & BB::oneSquareBB(blocker)) ? 0 : 1];
+			});
+			return counts;
+		});
+	}
+
 	//@return: +50 per bishop or queen on a1-h8 / h1-a8 that sees both center squares of that diagonal
 	float longDiagonalsScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -137,6 +171,14 @@ namespace components {
 	EvidenceBitboards longDiagonalsEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return longDiagonalPieces(ctx.pos, c);
+		});
+	}
+
+	//@return: bishops, queens controlling a long diagonal
+	RawValues longDiagonalsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const Bitboard pieces = longDiagonalPieces(ctx.pos, c);
+			return std::array{ int(BB::popCount(pieces & ctx.pos.pieces[c][BISHOP])), int(BB::popCount(pieces & ctx.pos.pieces[c][QUEEN])) };
 		});
 	}
 
@@ -157,6 +199,15 @@ namespace components {
 				result |= BB::oneSquareBB(a) | BB::oneSquareBB(b);
 			});
 			return result;
+		});
+	}
+
+	//@return: batteries on files, on diagonals
+	RawValues batteriesRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 2> counts{};
+			forEachBattery(ctx.pos, c, [&](Square a, Square b) { ++counts[BB::getFile(a) == BB::getFile(b) ? 0 : 1]; });
+			return counts;
 		});
 	}
 }

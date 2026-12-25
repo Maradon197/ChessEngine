@@ -1,6 +1,7 @@
 #include "ComponentFunctions.hpp"
 
 #include <algorithm>
+#include <array>
 
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
@@ -157,10 +158,17 @@ namespace {
 		return result;
 	}
 
+	//0 on the d/e-file or 4th/5th rank, 3 on the edge
+	int centerFileDistance(Square sq) { return BB::getFile(sq) < 4 ? 3 - BB::getFile(sq) : BB::getFile(sq) - 4; }
+	int centerRankDistance(Square sq) { return BB::getRank(sq) < 4 ? 3 - BB::getRank(sq) : BB::getRank(sq) - 4; }
+
 	//0 on the center squares, 6 in the corners
-	int centerDistance(Square sq) {
-		const int file = BB::getFile(sq), rank = BB::getRank(sq);
-		return (file < 4 ? 3 - file : file - 4) + (rank < 4 ? 3 - rank : rank - 4);
+	int centerDistance(Square sq) { return centerFileDistance(sq) + centerRankDistance(sq); }
+
+	//of these complete files: the king's own file, his neighbour files
+	std::array<int, 2> countKingFiles(const Position& pos, Color c, Bitboard files) {
+		const Bitboard king_file = BB::fileFill(pos.pieces[c][KING]);
+		return { BB::popCount(files & king_file & BB::rankBB(0)), BB::popCount(files & ~king_file & BB::rankBB(0)) };
 	}
 }
 
@@ -180,6 +188,13 @@ namespace components {
 		});
 	}
 
+	//@return: harassing knights, bishops, rooks, queens
+	RawValues kingHarassersRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return ch::countOfficers(ctx.pos, c, harassers(ctx.pos, c));
+		});
+	}
+
 	//@return: how close the king is to the center (corner 0, center 100), more central = higher
 	float kingCentralityScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -191,6 +206,14 @@ namespace components {
 	EvidenceBitboards kingCentralityEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return centerDistance(ch::kingSquare(ctx.pos, c)) < 6 ? ctx.pos.pieces[c][KING] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: files to the center (0-3), ranks to the center (0-3)
+	RawValues kingCentralityRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const Square king = ch::kingSquare(ctx.pos, c);
+			return std::array{ centerFileDistance(king), centerRankDistance(king) };
 		});
 	}
 
@@ -209,6 +232,13 @@ namespace components {
 		});
 	}
 
+	//@return: own pawns 1 rank, 2 ranks in front of the king
+	RawValues pawnsInFrontOfKingRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(shieldPawns(ctx.pos, c, true))), int(BB::popCount(shieldPawns(ctx.pos, c, false))) };
+		});
+	}
+
 	//@return: -33 per file without any pawns at the own king (3 files)
 	float openFilesAtKingScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -220,6 +250,13 @@ namespace components {
 	EvidenceBitboards openFilesAtKingEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return weakKingFiles(ctx.pos, c, false);
+		});
+	}
+
+	//@return: king's file is open (0/1), open neighbour files
+	RawValues openFilesAtKingRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return countKingFiles(ctx.pos, c, weakKingFiles(ctx.pos, c, false));
 		});
 	}
 
@@ -237,6 +274,13 @@ namespace components {
 		});
 	}
 
+	//@return: king's file is semi-open (0/1), semi-open neighbour files
+	RawValues semiOpenFilesAtKingRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return countKingFiles(ctx.pos, c, weakKingFiles(ctx.pos, c, true));
+		});
+	}
+
 	//@return: +50 per safe empty square in front of a king on his back rank (max. 100), 0 if the enemy has no rooks or queens
 	float kingLuftScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -249,6 +293,13 @@ namespace components {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			const Bitboard escapes = luft(ctx.pos, c);
 			return escapes ? escapes | ctx.pos.pieces[c][KING] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: safe empty squares in front of a back rank king
+	RawValues kingLuftRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(luft(ctx.pos, c))) };
 		});
 	}
 
@@ -281,6 +332,15 @@ namespace components {
 		return result;
 	}
 
+	//@return: short right, long right, short possible now, long possible now (0/1 each)
+	RawValues kingCanCastleRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{
+				int(hasCastlingRight(ctx.pos, c, SHORT_CASTLE)), int(hasCastlingRight(ctx.pos, c, LONG_CASTLE)),
+				int(canCastleNow(ctx.pos, c, SHORT_CASTLE)), int(canCastleNow(ctx.pos, c, LONG_CASTLE)) };
+		});
+	}
+
 	//Attack pressure
 	//@return: share of the squares next to the enemy king that are attacked (all = 100)
 	float kingAttackersScore(const EvalContext& ctx) {
@@ -297,6 +357,13 @@ namespace components {
 		});
 	}
 
+	//@return: attacked squares next to the enemy king, all squares next to him
+	RawValues kingAttackersRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(attackedRing(ctx.pos, c, 1))), int(BB::popCount(ch::kingRing(ctx.pos, !c))) };
+		});
+	}
+
 	//@return: share of the squares next to the own king that are attacked but also covered by something other than the king (all = 100)
 	float kingDefendersScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -309,6 +376,13 @@ namespace components {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			const Bitboard squares = defendedRing(ctx.pos, c);
 			return squares | attackersToAny(ctx.pos, c, squares);
+		});
+	}
+
+	//@return: attacked but covered squares next to the own king
+	RawValues kingDefendersRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(defendedRing(ctx.pos, c))) };
 		});
 	}
 
@@ -329,6 +403,16 @@ namespace components {
 		});
 	}
 
+	//@return: officers at a distance of 1, 2, 3, 4 king moves from the enemy king
+	RawValues attackerDistanceRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 4> counts{};
+			Bitboard pieces = closeAttackers(ctx.pos, c);
+			while (pieces) ++counts[BB::getDistance(BB::popLSB(pieces), ch::kingSquare(ctx.pos, !c)) - 1];
+			return counts;
+		});
+	}
+
 	//@return: +25 per square next to the enemy king that is attacked at least twice
 	float attackerCoordinationScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -341,6 +425,14 @@ namespace components {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			const Bitboard squares = attackedRing(ctx.pos, c, 2);
 			return squares | attackersToAny(ctx.pos, c, squares);
+		});
+	}
+
+	//@return: squares next to the enemy king attacked exactly twice, three times or more
+	RawValues attackerCoordinationRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const int three_or_more = BB::popCount(attackedRing(ctx.pos, c, 3));
+			return std::array{ BB::popCount(attackedRing(ctx.pos, c, 2)) - three_or_more, three_or_more };
 		});
 	}
 
@@ -358,6 +450,16 @@ namespace components {
 	EvidenceBitboards pawnStormStrengthEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return stormPawns(ctx.pos, c);
+		});
+	}
+
+	//@return: storming pawns on the 4th, 5th, 6th, 7th rank
+	RawValues pawnStormStrengthRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 4> counts{};
+			Bitboard pawns = stormPawns(ctx.pos, c);
+			while (pawns) ++counts[ch::relRank(c, BB::popLSB(pawns)) - 3];
+			return counts;
 		});
 	}
 
@@ -380,6 +482,20 @@ namespace components {
 		});
 	}
 
+	//@return: own pawns at a distance of 1, 2, 3 from the king, then enemy pawns at 1, 2, 3
+	RawValues kingPawnProximityRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 6> counts{};
+			Bitboard pawns = pawnsNearKing(ctx.pos, c);
+			while (pawns) {
+				const Square sq = BB::popLSB(pawns);
+				const bool is_own = ctx.pos.pieces[c][PAWN] & BB::oneSquareBB(sq);
+				++counts[(is_own ? 0 : 3) + BB::getDistance(sq, ch::kingSquare(ctx.pos, c)) - 1];
+			}
+			return counts;
+		});
+	}
+
 	//@return: +100 if the king stands on a key square of an own passed pawn
 	float kingKeySquaresOccupancyScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -392,6 +508,13 @@ namespace components {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			const Bitboard pawns = pawnsWithKeySquareTaken(ctx.pos, c);
 			return pawns ? pawns | ctx.pos.pieces[c][KING] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: own passed pawns whose key squares the king stands on
+	RawValues kingKeySquaresOccupancyRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(pawnsWithKeySquareTaken(ctx.pos, c))) };
 		});
 	}
 }

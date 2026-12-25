@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -23,6 +25,13 @@ namespace components {
 		});
 	}
 
+	//@return: knights on outposts
+	RawValues knightsOnOutpostsRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return std::array{ int(BB::popCount(ctx.pos.pieces[c][KNIGHT] & ch::outpostSquares(ctx.pos, c))) };
+		});
+	}
+
 	//@return: per knight: 12.5 * (safe squares - 4), safe = no own piece on it and not attacked by an enemy pawn
 	float knightMobilityScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -37,6 +46,13 @@ namespace components {
 	EvidenceBitboards knightMobilityEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return ch::withMobility(ctx.pos, c, ctx.pos.pieces[c][KNIGHT]);
+		});
+	}
+
+	//@return: knights, their safe squares together, safe squares of the least mobile one
+	RawValues knightMobilityRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return ch::countMobility(ctx.pos, c, ctx.pos.pieces[c][KNIGHT]);
 		});
 	}
 }

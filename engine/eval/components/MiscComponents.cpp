@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -30,6 +32,14 @@ namespace components {
 	EvidenceBitboards relativeLeadEvidence(const EvalContext& ctx) {
 		return ch::evidence(ctx.pos, [&](Color c) {
 			return material(ctx.pos, c) > material(ctx.pos, !c) ? ctx.pos.color_occupancy[c] & ~ctx.pos.pieces[c][KING] : Bitboard{ 0 };
+		});
+	}
+
+	//@return: material lead in 1/1000 of all material on the board, 0 if not ahead
+	RawValues relativeLeadRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			const int own = material(ctx.pos, c), enemy = material(ctx.pos, !c);
+			return std::array{ own > enemy ? 1000 * (own - enemy) / (own + enemy) : 0 };
 		});
 	}
 }

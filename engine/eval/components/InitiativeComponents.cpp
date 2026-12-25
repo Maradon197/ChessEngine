@@ -1,5 +1,7 @@
 #include "ComponentFunctions.hpp"
 
+#include <array>
+
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 #include "AttackTables.hpp"
@@ -89,6 +91,19 @@ namespace components {
 		return result;
 	}
 
+	//@return: threatened and undefended pawns, knights, bishops, rooks, queens, then defended rooks, queens attacked by something cheaper
+	RawValues threatsMvvLvaRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 7> counts{};
+			forEachThreat(ctx.pos, c, [&](Square, Square victim, int gain) {
+				const PieceType type = ch::pieceTypeAt(ctx.pos, victim);
+				const bool defended = gain < ch::valueOf(type);	//defended knights and bishops are never worth it
+				++counts[defended ? 5 + type - ROOK : type - PAWN];
+			});
+			return counts;
+		});
+	}
+
 	//@return: +50 per enemy officer attacked by a pawn
 	float pawnHarassmentScore(const EvalContext& ctx) {
 		return ch::symmetric(ctx.pos, [&](Color c) {
@@ -106,6 +121,13 @@ namespace components {
 			return (ctx.pos.pieces[c][PAWN] & BB::oneSquareBB(from)) && (harassedByPawns(ctx.pos, c) & BB::oneSquareBB(to));
 		});
 		return result;
+	}
+
+	//@return: enemy knights, bishops, rooks, queens attacked by a pawn
+	RawValues pawnHarassmentRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			return ch::countOfficers(ctx.pos, !c, harassedByPawns(ctx.pos, c));
+		});
 	}
 
 	//@return: +25 per direct check an officer could give without being taken for free
@@ -134,5 +156,14 @@ namespace components {
 			return is_check;
 		});
 		return result;
+	}
+
+	//@return: safe checks by knights, bishops, rooks, queens
+	RawValues safeChecksRaw(const EvalContext& ctx) {
+		return ch::rawValues(ctx.pos, [&](Color c) {
+			std::array<int, 4> counts{};
+			forEachSafeCheck(ctx.pos, c, [&](Square from, Square) { ++counts[ch::pieceTypeAt(ctx.pos, from) - KNIGHT]; });
+			return counts;
+		});
 	}
 }

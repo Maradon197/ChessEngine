@@ -2,6 +2,7 @@
 #define INCLUDED__CHESS_ENGINE__COMPONENT_HELPERS_HPP
 
 #include <algorithm>
+#include <array>
 
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
@@ -66,6 +67,20 @@ namespace ch {
 		return result;
 	}
 
+	//raw values: side(c) returns color c's counts as std::array<int, N>
+	template <typename F>
+	RawValues rawValues(const Position& pos, F&& side) {
+		const auto own = side(pos.side_to_move);
+		const auto enemy = side(!(pos.side_to_move));
+		static_assert(own.size() <= MAX_RAW_VALUES);
+
+		RawValues result;
+		result.count = own.size();
+		std::copy(own.begin(), own.end(), result.own.begin());
+		std::copy(enemy.begin(), enemy.end(), result.enemy.begin());
+		return result;
+	}
+
 	//adds every pseudo-legal move of both colors where isEvidence(c, from, to) is true
 	template <typename F>
 	void addMoves(EvidenceBitboards& result, const Position& pos, F&& isEvidence) {
@@ -100,6 +115,12 @@ namespace ch {
 		return pos.color_occupancy[c] & ~(pos.pieces[c][PAWN] | pos.pieces[c][KING]);
 	}
 
+	//how many of these pieces are c's knights, bishops, rooks and queens
+	inline std::array<int, 4> countOfficers(const Position& pos, Color c, Bitboard pieces) {
+		return { BB::popCount(pieces & pos.pieces[c][KNIGHT]), BB::popCount(pieces & pos.pieces[c][BISHOP]),
+			BB::popCount(pieces & pos.pieces[c][ROOK]), BB::popCount(pieces & pos.pieces[c][QUEEN]) };
+	}
+
 	inline Bitboard attacksFrom(const Position& pos, Color c, Square sq) {
 		return getPieceAttacks(pieceTypeAt(pos, sq), c, sq, pos.total_occupancy);
 	}
@@ -107,6 +128,17 @@ namespace ch {
 	//squares the piece on sq can go to without standing on an own piece or getting hit by a pawn
 	inline Bitboard mobilitySquares(const Position& pos, Color c, Square sq) {
 		return attacksFrom(pos, c, sq) & ~pos.color_occupancy[c] & ~getAllPawnAttacks(!c, pos.pieces[!c][PAWN]);
+	}
+
+	//number of pieces, their safe squares together, safe squares of the least mobile one
+	inline std::array<int, 3> countMobility(const Position& pos, Color c, Bitboard pieces) {
+		std::array<int, 3> result{ BB::popCount(pieces), 0, pieces ? 64 : 0 };
+		while (pieces) {
+			const int squares = BB::popCount(mobilitySquares(pos, c, BB::popLSB(pieces)));
+			result[1] += squares;
+			result[2] = std::min(result[2], squares);
+		}
+		return result;
 	}
 
 	//those pieces plus every mobility square they have

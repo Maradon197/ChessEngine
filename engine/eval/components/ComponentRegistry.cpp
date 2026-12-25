@@ -22,3 +22,16 @@ ComponentResults evaluateAllScoresWithEvidence(const EvalContext& ctx) {
 
     return results;
 }
+
+std::vector<int> collectRawValues(const EvalContext& ctx) {
+    std::vector<int> row;
+
+    for (const ComponentInfo& component : COMPONENTS) {
+        const RawValues raw = component.gatherRawValues(ctx);
+        row.insert(row.end(), raw.own.begin(), raw.own.begin() + raw.count);
+        if (component.isSigned)
+            row.insert(row.end(), raw.enemy.begin(), raw.enemy.begin() + raw.count);
+    }
+
+    return row;
+}
