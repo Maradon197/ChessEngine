@@ -6,7 +6,7 @@
 #include "Bitboard.hpp"
 
 namespace {
-	//found by trial and error: random numbers until no two different attacks share an index
+	//AI generated indices verified by trial and error
 	constexpr Bitboard BISHOP_MAGIC[64] = {
 		0x0004641000410100ULL, 0x041041A801024062ULL, 0x0088880040808044ULL, 0x0408204040200000ULL,
 		0x0541104012040000ULL, 0x2081012010000C00ULL, 0x00008C040A4269C0ULL, 0x9022821041200800ULL,
@@ -43,7 +43,7 @@ namespace {
 		0x090E000820104C26ULL, 0x028D000204000801ULL, 0x0808304088090214ULL, 0x40C1010884240042ULL };
 
 	struct Magic {
-		Bitboard mask = 0;	//squares where a blocker matters. Not the edge: the ray ends there anyway
+		Bitboard mask = 0;	//Where do blockers matter?
 		Bitboard magic = 0;
 		int shift = 0;
 		Bitboard* attacks = nullptr;	//this square's part of the table
@@ -56,14 +56,13 @@ namespace {
 	Magic bishop_magics[64];
 	Magic rook_magics[64];
 
-	//sizes: sum of 2^(squares in mask) over all 64 squares
 	Bitboard bishop_attacks[5248];
 	Bitboard rook_attacks[102400];
 
-	constexpr int BISHOP_DIRECTIONS[4][2] = { { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };	//file, rank
+	constexpr int BISHOP_DIRECTIONS[4][2] = { { 1, 1 }, { -1, 1 }, { 1, -1 }, { -1, -1 } };
 	constexpr int ROOK_DIRECTIONS[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 
-	//walks every ray up to and including the first blocker. Slow, only used to fill the tables
+	//slow impl from debugTestStuff.cpp/.hpp
 	Bitboard walkRays(Square sq, Bitboard occupancy, const int (&directions)[4][2]) {
 		Bitboard attacks = 0;
 		for (const auto& direction : directions) {
@@ -80,7 +79,6 @@ namespace {
 		return attacks;
 	}
 
-	//board edges the piece doesn't stand on itself
 	Bitboard getIrrelevantEdges(Square sq) {
 		const Bitboard files = (BB::fileBB(0) | BB::fileBB(7)) & ~BB::fileBB(BB::getFile(sq));
 		const Bitboard ranks = (BB::rankBB(0) | BB::rankBB(7)) & ~BB::rankBB(BB::getRank(sq));
@@ -95,12 +93,11 @@ namespace {
 			entry.shift = 64 - BB::popCount(entry.mask);
 			entry.attacks = table;
 
-			//all combinations of blockers on the mask, ends when it is back at 0
 			Bitboard blockers = 0;
 			do {
 				entry.attacks[entry.getIndex(blockers)] = walkRays(sq, blockers, directions);
 				blockers = (blockers - entry.mask) & entry.mask;
-				++table;	//next square starts behind this one
+				++table;
 			} while (blockers);
 		}
 	}
