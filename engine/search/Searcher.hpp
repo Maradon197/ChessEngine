@@ -72,6 +72,7 @@ class Searcher {
 private:
 	//ply: for the killer moves, NO_KILLER_PLY where there are none (quiescence)
 	int moveOrderScore(Move m, const Position& pos, int ply);
+	void scoreMoves(const MoveList& list, const Position& pos, int ply, int scores[]);
 	void orderMoves(MoveList& list, const Position& pos, int ply);
 	void rememberQuietCutoff(Move m, int ply, int remaining_depth, Color side);
 

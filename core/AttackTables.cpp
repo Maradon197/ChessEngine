@@ -5,11 +5,15 @@
 
 #include "MagicBitboards.hpp"
 
-namespace {
-	//lookup tables for piece attacks
+namespace attack_tables {
 	Bitboard pawn_attacks[2][64]{};
 	Bitboard knight_attacks[64]{};
 	Bitboard king_attacks[64]{};
+}
+using namespace attack_tables;
+
+namespace {
+	//lookup tables for piece attacks
 
 	Bitboard bishop_rays[64]{};
 	Bitboard rook_rays[64]{};
@@ -135,46 +139,6 @@ void initAttackTables() {
 	initMagicBitboards();
 }
 
-
-Bitboard getPawnAttacks(Color color, Square sq) {
-	return pawn_attacks[color][sq];
-}
-
-Bitboard getKnightAttacks(Square sq) {
-	return knight_attacks[sq];
-}
-
-Bitboard getKingAttacks(Square sq) {
-	return king_attacks[sq];
-}
-
-Bitboard getBishopAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	return getBishopAttacksMagic(sq, own_occupancy, enemy_occupancy);
-}
-
-Bitboard getRookAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	return getRookAttacksMagic(sq, own_occupancy, enemy_occupancy);
-}
-
-Bitboard getQueenAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	return getBishopAttacks(sq, own_occupancy, enemy_occupancy) | getRookAttacks(sq, own_occupancy, enemy_occupancy);
-}
-
-Bitboard getPieceAttacks(PieceType type, Color color, Square sq, Bitboard occupancy) {
-	switch (type) {
-	case PAWN:		return getPawnAttacks(color, sq);
-	case KNIGHT:	return getKnightAttacks(sq);
-	case BISHOP:	return getBishopAttacks(sq, 0, occupancy);
-	case ROOK:		return getRookAttacks(sq, 0, occupancy);
-	case QUEEN:		return getQueenAttacks(sq, 0, occupancy);
-	case KING:		return getKingAttacks(sq);
-	default:		return 0;
-	}
-}
-
-Bitboard getAllPawnAttacks(Color color, Bitboard pawns) {
-	return BB::sideways(BB::forward(color, pawns));
-}
 
 Bitboard getSquaresBetween(Square a, Square b) {
 	const Bitboard a_bb = BB::oneSquareBB(a);

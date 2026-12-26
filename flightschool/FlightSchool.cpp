@@ -29,6 +29,7 @@ namespace {
 			{ { "eval.speed", "Evaluation", "Evaluation speed", "Nanoseconds per overallScore call" }, checkEvalSpeed },
 			{ { "eval.symmetry", "Evaluation", "Colour symmetry", "Mirrored positions with colours swapped must score the same" }, checkEvalSymmetry },
 			{ { "eval.sanity", "Evaluation", "Sanity", "Material and balance expectations, scores of the library positions" }, checkEvalSanity },
+			{ { "eval.rawvalues", "Evaluation", "Shared raw values", "The raw values the search uses must equal those of the single component functions" }, checkAllRawValues },
 			{ { "eval.principles", "Evaluation", "Principles", "Which principles are implemented, their range and cost" }, checkPrinciples },
 
 			{ { "search.depth", "Search", "Depth and time", "Time to depth, nodes per iteration and speed of one iterative deepening search per position" }, checkSearchDepth },

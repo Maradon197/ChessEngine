@@ -153,7 +153,10 @@ namespace BB {
 	//all squares strictly in front of / behind bb on the same files, seen from color
 	constexpr Bitboard frontSpan(Color color, Bitboard bb) {
 		bb = forward(color, bb);
-		for (int i = 0; i < 6; ++i) bb |= forward(color, bb);
+		//double the covered distance each time: 1, 2, 4 ranks
+		bb |= color == WHITE ? bb << 8 : bb >> 8;
+		bb |= color == WHITE ? bb << 16 : bb >> 16;
+		bb |= color == WHITE ? bb << 32 : bb >> 32;
 		return bb;
 	}
 	constexpr Bitboard rearSpan(Color color, Bitboard bb) { return frontSpan(!color, bb); }

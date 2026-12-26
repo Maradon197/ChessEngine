@@ -5,7 +5,14 @@
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 
+namespace magic_bitboards {
+	Magic bishop_magics[64];
+	Magic rook_magics[64];
+}
+
 namespace {
+	using magic_bitboards::Magic;
+
 	//AI generated indices verified by trial and error
 	constexpr Bitboard BISHOP_MAGIC[64] = {
 		0x0004641000410100ULL, 0x041041A801024062ULL, 0x0088880040808044ULL, 0x0408204040200000ULL,
@@ -41,20 +48,6 @@ namespace {
 		0x1000802400080180ULL, 0x8400800400020080ULL, 0x4102010802100400ULL, 0x1001000200A04100ULL,
 		0x0120402100108009ULL, 0x0420208100104001ULL, 0x8010092000410013ULL, 0x0086009020400886ULL,
 		0x090E000820104C26ULL, 0x028D000204000801ULL, 0x0808304088090214ULL, 0x40C1010884240042ULL };
-
-	struct Magic {
-		Bitboard mask = 0;	//Where do blockers matter?
-		Bitboard magic = 0;
-		int shift = 0;
-		Bitboard* attacks = nullptr;	//this square's part of the table
-
-		std::size_t getIndex(Bitboard occupancy) const {
-			return static_cast<std::size_t>(((occupancy & mask) * magic) >> shift);
-		}
-	};
-
-	Magic bishop_magics[64];
-	Magic rook_magics[64];
 
 	Bitboard bishop_attacks[5248];
 	Bitboard rook_attacks[102400];
@@ -104,16 +97,6 @@ namespace {
 }
 
 void initMagicBitboards() {
-	initMagics(bishop_magics, BISHOP_MAGIC, bishop_attacks, BISHOP_DIRECTIONS);
-	initMagics(rook_magics, ROOK_MAGIC, rook_attacks, ROOK_DIRECTIONS);
-}
-
-Bitboard getBishopAttacksMagic(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	const Magic& entry = bishop_magics[sq];
-	return entry.attacks[entry.getIndex(own_occupancy | enemy_occupancy)] & ~own_occupancy;
-}
-
-Bitboard getRookAttacksMagic(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	const Magic& entry = rook_magics[sq];
-	return entry.attacks[entry.getIndex(own_occupancy | enemy_occupancy)] & ~own_occupancy;
+	initMagics(magic_bitboards::bishop_magics, BISHOP_MAGIC, bishop_attacks, BISHOP_DIRECTIONS);
+	initMagics(magic_bitboards::rook_magics, ROOK_MAGIC, rook_attacks, ROOK_DIRECTIONS);
 }

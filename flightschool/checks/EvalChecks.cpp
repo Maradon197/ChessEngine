@@ -4,6 +4,7 @@
 
 #include "Evaluator.hpp"
 #include "ComponentRegistry.hpp"
+#include "AllRawValues.hpp"
 #include "PrincipleRegistry.hpp"
 
 #include "Fen.hpp"
@@ -101,6 +102,45 @@ CheckResult checkEvalSanity(Context&) {
 	result.blocks.push_back(scores);
 	result.status = wrong ? Status::WARN : Status::PASS;
 	result.summary = wrong ? std::to_string(wrong) + " of " + std::to_string(expectations.size()) + " expectations missed" : "all " + std::to_string(expectations.size()) + " expectations met";
+	return result;
+}
+
+//the search uses collectAllRawValues, everything else the component functions: both must agree
+CheckResult checkAllRawValues(Context& context) {
+	CheckResult result;
+	context.report("sampling positions");
+	std::vector<Position> positions = randomPositions(60, 160, 4711);
+	for (const TestPosition& position : getTestPositions()) positions.push_back(boardFromFen(position.fen).getPosition());
+
+	Table table{ "Different values (first 8)", { "Position", "ComponentId", "Value", "Component function", "Shared" }, {}, {} };
+	int wrong = 0;
+	for (const Position& pos : positions) {
+		if (context.cancelled()) break;
+		AllRawValues shared;
+		collectAllRawValues(pos, shared);
+		for (std::size_t id = 0; id < COMPONENTS.size(); ++id) {
+			const RawValues single = COMPONENTS[id].gatherRawValues(EvalContext{ pos });
+			const auto report = [&](const std::string& value, int expected, int found) {
+				++wrong;
+				if (table.rows.size() >= 8) return;
+				table.rows.push_back({ fen::build(pos), std::to_string(id), value, std::to_string(expected), std::to_string(found) });
+				table.rowStatus.push_back(Status::FAIL);
+			};
+			if (single.count != RAW_VALUE_COUNTS[id]) {
+				report("number of values", static_cast<int>(single.count), RAW_VALUE_COUNTS[id]);
+				continue;
+			}
+			for (std::size_t i = 0; i < single.count; ++i) {
+				const int own = shared.get(pos.side_to_move, COMPONENTS[id].id, i), enemy = shared.get(!pos.side_to_move, COMPONENTS[id].id, i);
+				if (own != single.own[i]) report("own " + std::to_string(i), single.own[i], own);
+				if (enemy != single.enemy[i]) report("enemy " + std::to_string(i), single.enemy[i], enemy);
+			}
+		}
+	}
+	result.status = wrong ? Status::FAIL : Status::PASS;
+	result.summary = wrong ? std::to_string(wrong) + " raw values differ: a component changed in only one of the two places"
+		: "all raw values of " + std::to_string(positions.size()) + " positions are the same as from the component functions";
+	if (!table.rows.empty()) result.blocks.push_back(table);
 	return result;
 }
 

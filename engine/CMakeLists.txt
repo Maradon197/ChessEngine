@@ -12,6 +12,7 @@ add_library(ChessEngine STATIC
     eval/principles/AttackPrinciples.cpp
     eval/principles/EndgamePrinciples.cpp
     eval/components/ComponentFunctions.hpp
+    eval/components/AllRawValues.hpp                eval/components/AllRawValues.cpp
     eval/components/ComponentRegistry.hpp           eval/components/ComponentRegistry.cpp
     eval/components/KingComponents.cpp
     eval/components/DevelopmentComponents.cpp

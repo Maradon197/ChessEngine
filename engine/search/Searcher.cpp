@@ -19,7 +19,9 @@ namespace {
 	constexpr Move PROMOTION_FLAG = Move{ 1 } << 14;
 	constexpr Move CAPTURE_FLAG = Move{ 1 } << 18;
 
-	//move ordering bands: captures (MVV-LVA inside the band), killer moves, then quiet moves by history score
+	//move ordering bands: PV move, hash move, captures (MVV-LVA inside the band), killer moves, then quiet moves by history score
+	constexpr int PV_MOVE_SCORE = 3'000'000;
+	constexpr int HASH_MOVE_SCORE = 2'000'000;
 	constexpr int CAPTURE_BONUS = 1'000'000;
 	constexpr int FIRST_KILLER_BONUS = 900'000;
 	constexpr int SECOND_KILLER_BONUS = 800'000;
@@ -86,6 +88,36 @@ namespace {
 			for (std::size_t j = i; j > 0; --j)
 				list.moves[j] = list.moves[j - 1];
 			list.moves[0] = m;
+			return true;
+		}
+		return false;
+	}
+
+	//gets the best of the moves that are left to position next and returns it. Called once per move that is really tried:
+	//after a cutoff, the rest of the list never had to be sorted
+	Move pickNextMove(MoveList& list, int scores[], std::size_t next) {
+		std::size_t best = next;
+		for (std::size_t i = next + 1; i < list.count; ++i)
+			if (scores[i] > scores[best]) best = i;
+
+		//shift instead of swap: moves with the same score stay in the order they were generated
+		const Move move = list.moves[best];
+		const int score = scores[best];
+		for (std::size_t i = best; i > next; --i) {
+			list.moves[i] = list.moves[i - 1];
+			scores[i] = scores[i - 1];
+		}
+		list.moves[next] = move;
+		scores[next] = score;
+		return move;
+	}
+
+	//@return: whether m is in the list
+	bool setScore(const MoveList& list, int scores[], Move m, int score) {
+		for (std::size_t i = 0; i < list.count; ++i) {
+			if (list.moves[i] != m)
+				continue;
+			scores[i] = score;
 			return true;
 		}
 		return false;
@@ -181,22 +213,17 @@ void Searcher::rememberQuietCutoff(Move m, int ply, int remaining_depth, Color s
 					h /= 2;
 }
 
-void Searcher::orderMoves(MoveList& list, const Position& pos, int ply) {
-	int scores[MAX_MOVES];
+void Searcher::scoreMoves(const MoveList& list, const Position& pos, int ply, int scores[]) {
 	for (std::size_t i = 0; i < list.count; ++i)
 		scores[i] = moveOrderScore(list.moves[i], pos, ply);
+}
 
-	for (std::size_t i = 1; i < list.count; ++i) {
-		const Move move = list.moves[i];
-		const int score = scores[i];
-		std::size_t j = i;
-		for (; j > 0 && scores[j - 1] < score; --j) {
-			list.moves[j] = list.moves[j - 1];
-			scores[j] = scores[j - 1];
-		}
-		list.moves[j] = move;
-		scores[j] = score;
-	}
+//sorts the whole list at once, only worth it when every move gets searched anyway (root)
+void Searcher::orderMoves(MoveList& list, const Position& pos, int ply) {
+	int scores[MAX_MOVES];
+	scoreMoves(list, pos, ply, scores);
+	for (std::size_t i = 0; i < list.count; ++i)
+		pickNextMove(list, scores, i);
 }
 
 
@@ -267,21 +294,22 @@ EvalValue Searcher::recursiveSearch(SearchInfo current_info) {
 
 	//pseudo-legal moves, legality is only checked when a move is actually tried
 	MoveList moves = getPseudoLegalMovesInPosition(board.getPosition());
-	orderMoves(moves, board.getPosition(), ply);
+	int scores[MAX_MOVES];
+	scoreMoves(moves, board.getPosition(), ply, scores);
 
-	//insert hashed best moves first
+	//hashed best move first
 	if (tt_move != 0)
-		bringToFront(moves, tt_move);
+		setScore(moves, scores, tt_move, HASH_MOVE_SCORE);
 
-	//insert previous PV first
+	//previous PV even before that
 	if (followingPv)
-		followingPv = ply < previousPvLength && bringToFront(moves, previousPv[ply]);
+		followingPv = ply < previousPvLength && setScore(moves, scores, previousPv[ply], PV_MOVE_SCORE);
 	bool found_legal_move = false;
 
 	Move best_move = 0;
 	int moves_tried = 0;
 	for (std::size_t i = 0; i < moves.count; ++i) {
-		const Move move = moves.moves[i];
+		const Move move = pickNextMove(moves, scores, i);
 		if (!makeMoveIfLegal(board, move))
 			continue;
 		found_legal_move = true;
@@ -394,11 +422,12 @@ EvalValue Searcher::quiescenceRecursiveSearch(SearchInfo node) {
 		node.minGuaranteedScore = stand_pat;
 
 	MoveList moves = getPseudoLegalCapturesInPosition(board.getPosition());
-	orderMoves(moves, board.getPosition(), NO_KILLER_PLY);
+	int scores[MAX_MOVES];
+	scoreMoves(moves, board.getPosition(), NO_KILLER_PLY, scores);
 
 	for (std::size_t i = 0; i < moves.count; ++i) {
 
-		const Move move = moves.moves[i];
+		const Move move = pickNextMove(moves, scores, i);
 
 		//delta pruning: even if I got this piece for free (plus some positional slack), would it lift me to alpha?
 		//if not, the capture is just noise down here

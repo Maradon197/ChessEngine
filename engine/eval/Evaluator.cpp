@@ -1,12 +1,14 @@
 #include "Evaluator.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
 
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
 #include "Bitboard.hpp"
-#include "ComponentRegistry.hpp"
+#include "AllRawValues.hpp"
 #include "TunedWeights.hpp"
 
 namespace {
@@ -85,6 +87,35 @@ namespace {
 
 	constexpr int PHASE_WEIGHT[6] = { 0, 1, 1, 2, 4, 0 };	//24 = all pieces on board = pure middlegame
 	constexpr int BISHOP_PAIR_BONUS = 30;
+
+	//TUNED_COMPONENTS as two flat rows in the layout of AllRawValues, in 1/100 centipawns:
+	//whole numbers give the compiler room to calculate many of them at once (float sums have a fixed order)
+	struct WeightRows {
+		std::array<std::int16_t, RAW_VALUES_PER_SIDE> middlegame{};
+		std::array<std::int16_t, RAW_VALUES_PER_SIDE> endgame{};
+	};
+
+	constexpr std::int32_t toHundredths(float weight) {
+		return static_cast<std::int32_t>(weight * 100.0f + (weight < 0.0f ? -0.5f : 0.5f));
+	}
+
+	//16 bits are twice as fast as 32, but only fit weights up to +-327 centipawns
+	constexpr std::int16_t toRowWeight(float weight) {
+		if (weight > 327.0f || weight < -327.0f) throw "tuned weight too big for WeightRows, use std::int32_t there";	//= compile error
+		return static_cast<std::int16_t>(toHundredths(weight));
+	}
+
+	constexpr WeightRows WEIGHT_ROWS = [] {
+		WeightRows rows;	//components that are not tuned keep weight 0
+		for (const TunedComponent& tuned : TUNED_COMPONENTS) {
+			const std::size_t id = static_cast<std::size_t>(tuned.id);
+			for (std::size_t i = 0; i < RAW_VALUE_COUNTS[id]; ++i) {
+				rows.middlegame[RAW_VALUE_OFFSETS[id] + i] = toRowWeight(tuned.weights[i].middlegame);
+				rows.endgame[RAW_VALUE_OFFSETS[id] + i] = toRowWeight(tuned.weights[i].endgame);
+			}
+		}
+		return rows;
+	}();
 }//!namespace
 
 //TODO: Refactor components and principles with screenshots from example games, so they make more sense.
@@ -93,29 +124,30 @@ namespace {
 //@return: pawns (1.0 = one pawn) from the side to move's perspective
 EvalValue Evaluator::overallScore(const Position& pos) {
 	const Color us = pos.side_to_move;
-	float middlegame = 0.0f, endgame = 0.0f;	//centipawns
+	std::int32_t middlegame = 0, endgame = 0;	//1/100 centipawns
 	int phase = 0;
 
 	for (int type = PAWN; type <= QUEEN; ++type) {
 		const int own = BB::popCount(pos.pieces[us][type]);
 		const int enemy = BB::popCount(pos.pieces[!us][type]);
-		middlegame += (own - enemy) * TUNED_MATERIAL[type].middlegame;
-		endgame += (own - enemy) * TUNED_MATERIAL[type].endgame;
+		middlegame += (own - enemy) * toHundredths(TUNED_MATERIAL[type].middlegame);
+		endgame += (own - enemy) * toHundredths(TUNED_MATERIAL[type].endgame);
 		phase += (own + enemy) * PHASE_WEIGHT[type];
 	}
 
-	const EvalContext ctx{ pos };
-	for (const TunedComponent& tuned : TUNED_COMPONENTS) {
-		const RawValues raw = COMPONENTS[static_cast<std::size_t>(tuned.id)].gatherRawValues(ctx);
-		for (std::size_t i = 0; i < raw.count; ++i) {
-			const int difference = raw.own[i] - raw.enemy[i];
-			middlegame += difference * tuned.weights[i].middlegame;
-			endgame += difference * tuned.weights[i].endgame;
-		}
+	AllRawValues raw;
+	collectAllRawValues(pos, raw);
+	const auto& own_values = raw.sides[us];
+	const auto& enemy_values = raw.sides[!us];
+	for (std::size_t i = 0; i < RAW_VALUES_PER_SIDE; ++i) {
+		const std::int16_t difference = static_cast<std::int16_t>(own_values[i] - enemy_values[i]);
+		middlegame += difference * WEIGHT_ROWS.middlegame[i];
+		endgame += difference * WEIGHT_ROWS.endgame[i];
 	}
 
 	const float middlegame_share = std::min(phase, 24) / 24.0f;	//promotions can push the phase above 24
-	const float centipawns = TUNED_TEMPO + middlegame * middlegame_share + endgame * (1.0f - middlegame_share);
+	const float centipawns = TUNED_TEMPO
+		+ (middlegame * middlegame_share + endgame * (1.0f - middlegame_share)) / 100.0f;
 	return std::round(centipawns) / 100.0f;
 }
 

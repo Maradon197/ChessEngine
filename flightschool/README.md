@@ -53,6 +53,7 @@ GUI and the command line if you want one history (`--out`).
 | Evaluation | Evaluation speed | ns per `overallScore` |
 | | Colour symmetry | Mirrored position with colours swapped scores the same |
 | | Sanity | Material expectations, scores of the library positions |
+| | Shared raw values | The raw values the search uses must equal those of the single component functions |
 | | Principles | Which principles are implemented, their value range and cost |
 | Search | Depth and time | Time to depth (columns, log scale), nodes per iteration and search speed of one iterative deepening search per position |
 | | Iterations | What the deepening costs: time of the earlier iterations, time lost to the iteration the cap cuts off, how the best move develops from depth to depth |
