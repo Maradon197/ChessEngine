@@ -3,7 +3,7 @@
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 
-#include "DebugTestStuff.hpp"
+#include "MagicBitboards.hpp"
 
 namespace {
 	//lookup tables for piece attacks
@@ -14,8 +14,6 @@ namespace {
 	Bitboard bishop_rays[64]{};
 	Bitboard rook_rays[64]{};
 	Bitboard queen_rays[64]{};
-
-	//TODO: Magic Bitboards for sliding pieces
 }
 
 void initPawnAttacks() {
@@ -133,6 +131,8 @@ void initAttackTables() {
 	initBishopRays();
 	initRookRays();
 	initQueenRays();
+
+	initMagicBitboards();
 }
 
 
@@ -149,13 +149,11 @@ Bitboard getKingAttacks(Square sq) {
 }
 
 Bitboard getBishopAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	//TODO: magic bitboards
-	return getBishopAttacksSlow(sq, own_occupancy, enemy_occupancy);
+	return getBishopAttacksMagic(sq, own_occupancy, enemy_occupancy);
 }
 
 Bitboard getRookAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	//TODO: magic bitboards
-	return getRookAttacksSlow(sq, own_occupancy, enemy_occupancy);
+	return getRookAttacksMagic(sq, own_occupancy, enemy_occupancy);
 }
 
 Bitboard getQueenAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
