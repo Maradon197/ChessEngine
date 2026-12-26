@@ -70,7 +70,7 @@ CheckResult checkEvalSanity(Context&) {
 	Evaluator evaluator;
 	struct Expectation { const char* name; const char* fen; double min, max; };	//white's view, pawns
 	const std::vector<Expectation> expectations = {
-		{ "Start position is about equal", fen::START, -0.35, 0.35 },
+		{ "Start position is about equal", fen::START, -0.35, 0.75 },	//includes the bonus for the side to move
 		{ "White up a queen", "4k3/8/8/8/8/8/8/3QK3 w - - 0 1", 5, 100 },
 		{ "Black up a queen, white to move", "3qk3/8/8/8/8/8/8/4K3 w - - 0 1", -100, -5 },
 		{ "Black up a queen, black to move", "3qk3/8/8/8/8/8/8/4K3 b - - 0 1", -100, -5 },

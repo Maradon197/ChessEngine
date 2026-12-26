@@ -1,18 +1,13 @@
 #include "Evaluator.hpp"
 
+#include <algorithm>
+#include <cmath>
+
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
 #include "Bitboard.hpp"
-
-EvalValue Evaluator::overallScore(const Position& pos) {
-	//this is a very shit implementation. The overall score needs
-	//the principle evaluator network online to function properly. 
-	//Then, it'll be independant from the weighted material assesor,
-	//which simply becomes one input to the overall score.
-	//for now, I just steal the weighted material evaluation.
-
-	return Evaluator::weightedMaterial(pos);
-}
+#include "ComponentRegistry.hpp"
+#include "TunedWeights.hpp"
 
 namespace {
 
@@ -92,7 +87,39 @@ namespace {
 	constexpr int BISHOP_PAIR_BONUS = 30;
 }//!namespace
 
-//@return: pawns (1.0 = one pawn) from the side to move's perspective, so negamax can use it directly
+//TODO: Refactor components and principles with screenshots from example games, so they make more sense.
+
+//TODO: Replace with NN
+//@return: pawns (1.0 = one pawn) from the side to move's perspective
+EvalValue Evaluator::overallScore(const Position& pos) {
+	const Color us = pos.side_to_move;
+	float middlegame = 0.0f, endgame = 0.0f;	//centipawns
+	int phase = 0;
+
+	for (int type = PAWN; type <= QUEEN; ++type) {
+		const int own = BB::popCount(pos.pieces[us][type]);
+		const int enemy = BB::popCount(pos.pieces[!us][type]);
+		middlegame += (own - enemy) * TUNED_MATERIAL[type].middlegame;
+		endgame += (own - enemy) * TUNED_MATERIAL[type].endgame;
+		phase += (own + enemy) * PHASE_WEIGHT[type];
+	}
+
+	const EvalContext ctx{ pos };
+	for (const TunedComponent& tuned : TUNED_COMPONENTS) {
+		const RawValues raw = COMPONENTS[static_cast<std::size_t>(tuned.id)].gatherRawValues(ctx);
+		for (std::size_t i = 0; i < raw.count; ++i) {
+			const int difference = raw.own[i] - raw.enemy[i];
+			middlegame += difference * tuned.weights[i].middlegame;
+			endgame += difference * tuned.weights[i].endgame;
+		}
+	}
+
+	const float middlegame_share = std::min(phase, 24) / 24.0f;	//promotions can push the phase above 24
+	const float centipawns = TUNED_TEMPO + middlegame * middlegame_share + endgame * (1.0f - middlegame_share);
+	return std::round(centipawns) / 100.0f;
+}
+
+//@return: pawns (1.0 = one pawn!) from the side to move's perspective, so negamax can use it directly
 float Evaluator::weightedMaterial(const Position& pos) {
 	int score[2] = { 0, 0 };		//W, B
 	int kingMid[2] = { 0, 0 }, kingEnd[2] = { 0, 0 };
