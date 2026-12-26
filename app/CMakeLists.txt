@@ -1,6 +1,6 @@
 qt_add_executable(ChessEngineGUI
     main.cpp
-    MoveExplainer.hpp MoveExplainer.cpp
+    InsightBuilder.hpp InsightBuilder.cpp
 )
 
 target_link_libraries(ChessEngineGUI PRIVATE

@@ -31,8 +31,10 @@ const QColor BLACK_PIECE_FILL(35, 35, 35);
 const QColor BLACK_PIECE_OUTLINE(10, 10, 10);
 
 constexpr qreal PIECE_SCALE = 0.84;	//king height relative to square size
-constexpr qreal FADED_PIECE_OPACITY = 0.35;	//engine annotation: a piece that is gone once the expected exchange is over
-constexpr int GHOST_FILL_ALPHA = 70;	//engine annotation: a piece that will stand here then, in the engine arrow color
+constexpr int EVIDENCE_SQUARE_ALPHA = 150;
+constexpr int EVIDENCE_ARROW_ALPHA = 215;
+constexpr qreal EVIDENCE_ARROW_THICKNESS = 0.5;	//there can be many: thinner than the engine's and the user's arrows
+constexpr int GHOST_FILL_ALPHA = 70;	//right-drag as a ghost: the piece's tint in the ghost color
 constexpr int GHOST_OUTLINE_ALPHA = 200;
 constexpr qreal MOVED_AWAY_OPACITY = 0.08;	//right-drag as a ghost: the original stays barely visible where it left
 constexpr qreal USER_GHOST_OPACITY = 0.55;	//the moved piece, see-through, outlined in the ghost color
@@ -289,20 +291,15 @@ void BoardWidget::setEngineArrows(const std::vector<Arrow>& arrows) {
 	update();
 }
 
-void BoardWidget::setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& faded) {
-	engineGhosts = ghosts;
-	fadedSquares = 0;
-	for (Square square : faded) {
-		if (isValidSquare(square)) fadedSquares |= getSquareBit(square);
-	}
+void BoardWidget::setEvidence(const Evidence& newEvidence) {
+	evidence = newEvidence;
 	update();
 }
 
 void BoardWidget::clearEngineAnnotations() {
 	engineHighlights.clear();
 	engineArrows.clear();
-	engineGhosts.clear();
-	fadedSquares = 0;
+	evidence = {};
 	update();
 }
 
@@ -388,8 +385,12 @@ QSize BoardWidget::sizeHint() const {
 }
 
 //leaves room above and below for the captured pieces
+int BoardWidget::getWidthForHeight(int height) {
+	return 8 * static_cast<int>(height / (8 + 2 * MATERIAL_STRIP));
+}
+
 int BoardWidget::getSquareSize() const {
-	return std::max(1, std::min(width() / 8, static_cast<int>(height() / (8 + 2 * MATERIAL_STRIP))));
+	return std::max(1, std::min(width(), getWidthForHeight(height())) / 8);
 }
 
 qreal BoardWidget::getMaterialStripHeight() const {
@@ -610,6 +611,13 @@ void BoardWidget::paintSelections(QPainter& painter) const {
 			painter.fillRect(getSquareRect(highlight.toSquare()), getColor(ColorRole::ENGINE_HIGHLIGHT));
 		}
 	}
+	QColor evidenceColor = QColor::fromRgba(evidence.color);
+	evidenceColor.setAlpha(EVIDENCE_SQUARE_ALPHA);
+	for (const Highlight& highlight : evidence.squares) {
+		if (isValidSquare(highlight.toSquare())) {
+			painter.fillRect(getSquareRect(highlight.toSquare()), evidenceColor);
+		}
+	}
 	for (const Highlight& highlight : userHighlights) {
 		if (isValidSquare(highlight.toSquare())) {
 			painter.fillRect(getSquareRect(highlight.toSquare()), getColor(ColorRole::USER_HIGHLIGHT));
@@ -631,36 +639,16 @@ void BoardWidget::paintPieces(QPainter& painter, Bitboard movedAway, Bitboard hi
 		if (hidden & bit) {
 			continue;
 		}
-		painter.setOpacity((movedAway & bit) ? MOVED_AWAY_OPACITY : (fadedSquares & bit) ? FADED_PIECE_OPACITY : 1.0);
+		painter.setOpacity((movedAway & bit) ? MOVED_AWAY_OPACITY : 1.0);
 		paintPiece(painter, color, type, getSquareCenter(square));
 	}
 	painter.setOpacity(1.0);
 }
 
-//engine: in the engine's color, see-through, where pieces will stand once the exchange the engine expects is over
-//user (right-drags as ghosts): the moved piece itself, see-through, with an outline in the user's arrow color
+//right-drags as ghosts: the moved piece itself, see-through, with an outline in the user's arrow color
 void BoardWidget::paintGhosts(QPainter& painter, const UserGhostLayout& layout) const {
 	const PieceShapes& shapes = getPieceShapes();
 	const qreal scale = getSquareSize() * PIECE_SCALE;
-	QColor fill = getColor(ColorRole::ENGINE_ARROW);
-	fill.setAlpha(GHOST_FILL_ALPHA);
-	QColor outline = getColor(ColorRole::ENGINE_ARROW);
-	outline.setAlpha(GHOST_OUTLINE_ALPHA);
-	for (const GhostPiece& ghost : engineGhosts) {
-		if (!isValidSquare(ghost.square) || ghost.type < PAWN || ghost.type > KING) continue;
-		const QPointF center = getSquareCenter(ghost.square);
-		QTransform transform;
-		transform.translate(center.x(), center.y());
-		transform.scale(scale, scale);
-		const QPainterPath solid = transform.map(shapes.solid[ghost.type]);
-		painter.fillPath(solid, fill);
-		painter.strokePath(solid, QPen(outline, std::max(1.0, scale * 0.015)));
-		const QPainterPath detail = transform.map(shapes.detail[ghost.type]);
-		if (!detail.isEmpty()) {
-			painter.fillPath(detail, outline);
-		}
-	}
-
 	QColor userOutline = getColor(ColorRole::USER_GHOST);
 	userOutline.setAlpha(GHOST_OUTLINE_ALPHA);
 	for (const UserGhost& ghost : layout.ghosts) {
@@ -716,6 +704,11 @@ void BoardWidget::paintLegalMoves(QPainter& painter) const {
 }
 
 void BoardWidget::paintArrows(QPainter& painter, const UserGhostLayout& layout) const {
+	QColor evidenceColor = QColor::fromRgba(evidence.color);
+	evidenceColor.setAlpha(EVIDENCE_ARROW_ALPHA);
+	for (const Arrow& arrow : evidence.arrows) {
+		paintArrow(painter, arrow.getSource(), arrow.getDestination(), evidenceColor, EVIDENCE_ARROW_THICKNESS);
+	}
 	for (const Arrow& arrow : engineArrows) {
 		paintArrow(painter, arrow.getSource(), arrow.getDestination(), getColor(ColorRole::ENGINE_ARROW));
 	}
@@ -783,14 +776,14 @@ void BoardWidget::paintPiece(QPainter& painter, Color color, PieceType type, con
 	}
 }
 
-void BoardWidget::paintArrow(QPainter& painter, Square source, Square destination, const QColor& color) const {
+void BoardWidget::paintArrow(QPainter& painter, Square source, Square destination, const QColor& color, qreal thickness) const {
 	if (!isValidSquare(source) || !isValidSquare(destination) || source == destination) {
 		return;
 	}
 	const qreal size = getSquareSize();
-	const qreal shaftWidth = size * 0.2;
-	const qreal headLength = size * 0.45;
-	const qreal headWidth = size * 0.5;
+	const qreal shaftWidth = size * 0.2 * thickness;
+	const qreal headLength = size * 0.45 * thickness;
+	const qreal headWidth = size * 0.5 * thickness;
 
 	const QPointF start = getSquareCenter(source);
 	const QPointF tip = getSquareCenter(destination);

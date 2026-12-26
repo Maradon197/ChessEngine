@@ -14,7 +14,7 @@ qt_add_library(ChessGui STATIC
     analysis/PrincipleDrawer.hpp            analysis/PrincipleDrawer.cpp
     analysis/EvalScoreWidget.hpp            analysis/EvalScoreWidget.cpp
     analysis/EvalCriteriaWidget.hpp         analysis/EvalCriteriaWidget.cpp
-    analysis/MoveExplanationWidget.hpp      analysis/MoveExplanationWidget.cpp
+    analysis/PositionalInsightsWidget.hpp   analysis/PositionalInsightsWidget.cpp
     analysis/AnalysisSidebar.hpp            analysis/AnalysisSidebar.cpp
     #search
     search/SearchRecorder.hpp               search/SearchRecorder.cpp

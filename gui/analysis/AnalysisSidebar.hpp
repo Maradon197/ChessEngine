@@ -8,6 +8,7 @@
 class Doorman;
 class KeyBindings;
 class QCheckBox;
+class QGridLayout;
 class QLabel;
 class QSlider;
 class SearchRecorder;
@@ -25,6 +26,7 @@ public:
 
 	void setShown(bool shown);
 	bool isShown() const;
+	void setRoom(int width);	//what is left next to the board: the sidebar grows into it, but never below its normal width
 
 	EngineSearchLimit getSearchLimit() const;	//how deep or how long the engine analyses every position
 	int getQuiescenceDepth() const;	//plies of captures behind that, 0 = off
@@ -40,7 +42,7 @@ public:
 	QWidget* getCriteriaCard() const;
 	QWidget* getDisplaySettings() const;
 	QWidget* getEngineSettings() const;
-	QWidget* getExplanationCard() const;
+	QWidget* getInsightsCard() const;
 	void scrollTo(QWidget* part);	//scrolls the column so the part shows
 
 signals:
@@ -55,13 +57,16 @@ protected:
 
 private:
 	void applyProgress();
+	void arrangeParts();	//one column, or two around the insights card if the sidebar is wide enough
 
 	QScrollArea* content = nullptr;
+	QGridLayout* grid = nullptr;
+	int fullWidth = 0;	//when slid out completely
 	QWidget* scoreCard = nullptr;
 	QWidget* criteriaCard = nullptr;
 	QWidget* displaySettings = nullptr;
 	QWidget* engineSettings = nullptr;
-	QWidget* explanationCard = nullptr;
+	QWidget* insightsCard = nullptr;
 	SearchSettingsWidget* searchSettings = nullptr;
 	QCheckBox* engineArrow = nullptr;
 	QSlider* controlSlider = nullptr;

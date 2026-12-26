@@ -46,7 +46,7 @@ public:
 
 	void setEngineHighlights(const std::vector<Highlight>& highlights);
 	void setEngineArrows(const std::vector<Arrow>& arrows);
-	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//pieces yet to come, pieces about to go
+	void setEvidence(const Evidence& evidence);	//what a component is about, in its color
 	void clearEngineAnnotations();
 
 	//premoves: while it is not this side's turn, its pieces can still be moved; the move is kept (one at a time) and
@@ -68,6 +68,7 @@ public:
 	const QColor& getColor(ColorRole role) const;
 
 	QSize sizeHint() const override;
+	static int getWidthForHeight(int height);	//as wide as the board gets at this height, more stays empty
 
 signals:
 	void moveAttempted(Move move);
@@ -125,7 +126,7 @@ private:
 	void paintPiece(QPainter& painter, Color color, PieceType type, const QPointF& center, qreal scale) const;
 	void paintGhosts(QPainter& painter, const UserGhostLayout& layout) const;
 	void paintMaterial(QPainter& painter) const;
-	void paintArrow(QPainter& painter, Square source, Square destination, const QColor& color) const;
+	void paintArrow(QPainter& painter, Square source, Square destination, const QColor& color, qreal thickness = 1) const;
 
 	void handleLeftPress(Square square, const QPointF& cursor);
 	void handleLeftRelease(Square square);
@@ -151,8 +152,7 @@ private:
 	std::vector<Arrow> userGhostMoves;	//shift + right-drags: the piece as a ghost on the target square
 	std::vector<Highlight> engineHighlights;
 	std::vector<Arrow> engineArrows;
-	std::vector<GhostPiece> engineGhosts;
-	Bitboard fadedSquares = 0;
+	Evidence evidence;
 
 	InputState inputState = InputState::IDLE;
 	Square selectedSquare = NO_SQUARE;

@@ -138,45 +138,71 @@ struct Principle {
 	bool useful = false;   //decided by the engine
 };
 
-//a faint piece drawn where a piece will stand a few half-moves later (engine annotation)
-struct GhostPiece {
-	Square square = NO_SQUARE;
-	Color color = WHITE;
-	PieceType type = PAWN;
+//"Positional insights": how many principles each of the two lists and the changes hold at most
+constexpr std::size_t INSIGHT_LIST_SIZE = 3;
+constexpr std::size_t INSIGHT_CHANGES_SIZE = 6;	//as many rows as both lists together
 
-	bool operator==(const GhostPiece& other) const = default;
+//one component of a principle, shown when the principle is opened up
+struct InsightComponent {
+	ComponentId id = ComponentId::COUNT;
+	std::string name;	//as in ComponentId
+	int value = 0;
+	int change = 0;
+	ColorValue color = 0;	//its row and its evidence on the board
+
+	bool operator==(const InsightComponent& other) const = default;
 };
 
-//one principle that speaks for or against a move, see MoveExplanationWidget
-struct PrincipleReason {
+//one principle as the card shows it, from the view of PositionalInsights::side
+struct Insight {
 	PrincipleId id = PrincipleId::COUNT;
 	std::string title;
 	std::string description;
-	float strength = 0;	//how unusual the move is for this principle compared to the other legal moves: 1 noticeable, 3+ very clear
-	int delayPlies = 0;	//0: the move itself does it, n: only n half-moves later, in the exchange that follows
+	int value = 0;	//in the shown position, [-100, 100]
+	int change = 0;	//what the compared move does to it: did (played) or would do
+	bool enters = false;	//that move brings it into one of the two lists
+	bool leaves = false;	//...or pushes it out
+	std::vector<InsightComponent> components;
 
-	bool operator==(const PrincipleReason& other) const = default;
+	bool operator==(const Insight& other) const = default;
 };
 
-//why the engine likes (or doesn't like) one move, told with the principles the user has enabled
-struct MoveExplanation {
-	Move move = 0;
+//the moves the changes can be about: the last one, the engine's arrow, the arrow the user drew last
+enum class InsightSource {PLAYED, SUGGESTED, DRAWN};
+
+struct InsightComparison {
+	InsightSource source = InsightSource::PLAYED;
 	std::string label;	//SAN
-	bool winsMaterial = false;	//not a principle: the weighted material evaluation's job, shown as its own category
-	std::vector<PrincipleReason> reasons;	//up to 3, strongest first
-	std::vector<PrincipleReason> objections;	//up to 2, strongest first
-	bool allPrinciplesEnabled = true;	//picks the hint when nothing explains the move
+	bool shown = false;	//the changes are about this one
 
-	bool operator==(const MoveExplanation& other) const = default;
+	bool operator==(const InsightComparison& other) const = default;
 };
 
-//one principle row of the "why this move" card, picked by a click
-struct ExplanationPick {
-	Move move = 0;	//the explained move, 0: nothing picked
-	PrincipleId id = PrincipleId::COUNT;
-	bool objection = false;
+struct PositionalInsights {
+	Color side = WHITE;
+	std::vector<Insight> strengths;	//highest values, strongest first
+	std::vector<Insight> weaknesses;	//lowest values, strongest first
+	std::vector<Insight> changes;	//biggest changes, up or down
+	std::vector<InsightComparison> comparisons;
+	bool otherIsEarlier = true;	//the changes have happened already (last move), false: they would
 
-	bool operator==(const ExplanationPick& other) const = default;
+	bool operator==(const PositionalInsights& other) const = default;
+};
+
+//the component under the mouse in the card
+struct InsightHover {
+	ComponentId component = ComponentId::COUNT;	//COUNT: none
+	ColorValue color = 0;
+	bool inChanges = false;	//in the changes, not in one of the two lists
+
+	bool operator==(const InsightHover& other) const = default;
+};
+
+//what a component is about, drawn on the board in its color (engine annotation)
+struct Evidence {
+	ColorValue color = 0;
+	std::vector<Highlight> squares;
+	std::vector<Arrow> arrows;
 };
 
 #endif

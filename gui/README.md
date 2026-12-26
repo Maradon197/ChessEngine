@@ -6,7 +6,7 @@ Folders (each is an include directory, headers are included by name alone):
 |-------------|----------------------------------------------------------------------------------|
 | `common/`   | `Doorman`, shared types (`GuiTypes`, `MoveBits`), theme colours, key bindings    |
 | `board/`    | the board, its board-control tint (`ControlField`), the move tree overlay        |
-| `analysis/` | the analysis sidebar and its cards: score, criteria, "why this move", principles |
+| `analysis/` | the analysis sidebar and its cards: score, criteria, positional insights, principles |
 | `search/`   | search recording, the search window and its tree, depth bar, search settings     |
 | `play/`     | the play view and its new-game / game-over card                                  |
 | `games/`    | saved games: the library on disk and the game list sidebar                       |
@@ -30,9 +30,9 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 | Area        | Functions                                                                                                                                                |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Board       | `setPosition`, `playMove(move, label)`, `setLegalMoves`, `clearLegalMoves`, `setLastMove`, `clearLastMove`, `setBoardOrientation`, `setBoardInteractive` |
-| Annotations | `setUserHighlights/Arrows`, `clearUserAnnotations`, `setEngineHighlights/Arrows`, `setEngineGhosts` (faint pieces yet to come, faded ones about to go), `clearEngineAnnotations`                                               |
+| Annotations | `setUserHighlights/Arrows`, `clearUserAnnotations`, `setEngineHighlights/Arrows`, `setEvidence` (squares and thin arrows in their own colour), `clearEngineAnnotations`                                               |
 | Evaluation  | `setOverallCentipawns`, `setOverallMate`, `clearOverallEval`, `setCriterion(EvalCriterion, -3..3)`, `clearCriteria`                                      |
-| Explanation | `setMoveExplanations(list)`, `clearMoveExplanations`, `clearExplanationPick` – "why this move" card: up to 3 principles for and 2 against each explained move, or a hint |
+| Insights    | `setInsights(PositionalInsights)` – "Positional insights" card: the 3 highest and 3 lowest principles by the value they return, and up to 6 that a move changes most |
 | Move tree   | `setTreeOrigin`, `addTreeNode(parent, move, position, label)` → id, `removeTreeNode`, `clearTree`, `setCurrentTreeNode`                                  |
 | Principles  | `setPrinciples(list)`, `setPrincipleEnabled(title, enabled)`, `setPrincipleUseful(title, useful)`, `setPrincipleProblems(texts)`                       |
 | Appearance  | `setThemeMode`, `setColor(ColorRole, 0xAARRGGBB)`, `resetColors`                                                                                         |
@@ -48,7 +48,8 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 | `treeNodeSelected(NodeId, Position)`            | User went to another move (M overlay or ←/→). The board already shows that position.                                                                                     |
 | `principleEnabledChanged(title, bool)`        | User switched a principle on or off in the principle drawer (Ctrl+Space). `getPrinciples()` always returns the current choice.                                         |
 | `principlesRefreshRequested()`                | User pressed Refresh in the principle drawer: reload the principle file and pass it to `setPrinciples`.                                                                |
-| `explanationPicked(ExplanationPick)`         | User clicked a principle row of the "why this move" card (move 0: clicked the picked one again). Show what it is about with the engine annotations. |
+| `insightHovered(InsightHover)`               | The mouse is on a component in the "Positional insights" card (component `COUNT`: on none any more). Show what it is about with `setEvidence`. |
+| `insightSourceChosen(InsightSource)`         | User chose which move the changes are about: the last one, the engine's or the drawn one. |
 | `engineMoveRequested(Position)`               | Play view: after a move (or on entering it) the engine's side is to move. Answer with the engine's move the same way as a user move. Nothing answers yet.               |
 
 

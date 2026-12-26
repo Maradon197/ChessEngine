@@ -80,10 +80,12 @@ signals:
 
 protected:
 	void changeEvent(QEvent* event) override;
+	bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
 	void updateKeyScope();	//the analysis keys do nothing while playing and the other way round
 	void updateSwitchTip();
+	void updateSidebarRoom();	//the analysis sidebar takes the width the board can't use
 	void crossFade(const QPixmap& from);
 	QWidget* getTutorialTarget(TutorialTarget target) const;
 	void enterTutorialLesson(const TutorialLesson& lesson);

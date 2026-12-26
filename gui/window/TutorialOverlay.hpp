@@ -33,7 +33,7 @@ enum class TutorialTarget {
 	CRITERIA_CARD,		//analysis view, sidebar: "Why", the score split into criteria
 	DISPLAY_SETTINGS,	//analysis view, sidebar: board control tint, tint strength, engine arrow
 	ANALYSIS_ENGINE,	//analysis view, sidebar: the analysis's own depth/time settings and search status
-	EXPLANATION_CARD,	//analysis view, sidebar: "Why this move"
+	INSIGHTS_CARD,		//analysis view, sidebar: "Positional insights"
 	PRINCIPLE_DRAWER,	//analysis view: opened for the lesson
 	TUTORIAL_BUTTON
 };
