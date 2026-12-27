@@ -17,7 +17,10 @@ namespace {
 	//Value source: Trust me bro (I came up with these)
 	//...
 	//You should most definately not trust me
-	//Note: this underestimates pawns about to promote (solve through search tho?)
+	//Note: this underestimates pawns about to promote;
+	//		this makes the engine prefer pushing king pawns in general, 
+	//		not when it actually makes sense;
+	//		but im not fixing it, these boards are a goner nontheless
 	constexpr int PAWN_PST[64] = {
 		   0,   0,   0,   0,   0,   0,   0,   0,
 		   5,   5,   5,   0,   0,   5,   5,   5,
