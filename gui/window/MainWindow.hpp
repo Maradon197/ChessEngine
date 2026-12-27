@@ -60,6 +60,7 @@ public:
 
 	//saved games and the play view's game
 	GameLibrary& getGameLibrary() const;
+	void setSaveEnabled(bool enabled);	//"Save this game", off for a board set up from a FEN
 	void setCurrentGame(const QString& path);	//marked in the game list, empty for none
 	PlayView::GameState getPlayGameState() const;
 	Color getPlayUserColor() const;
@@ -75,6 +76,7 @@ signals:
 	void controlDepthChanged(int depth);
 	void searchLineChosen(NodeId origin, const std::vector<Move>& moves);	//clicked in the search window: play these from origin
 	void gameChosen(const QString& path);	//from the game list: load it into the analysis
+	void positionSetupRequested(const Position& position);	//from a FEN: analyse this position
 	void gameSaveRequested();	//analysis: store the moves up to the shown position
 	void newGameRequested(Color userColor);	//play view: back to the start, the user plays this side
 
@@ -104,6 +106,7 @@ private:
 	MoveTreeOverlay* moveTree = nullptr;
 	QLabel* fadeCover = nullptr;	//snapshot of the old view, fades out over the new one
 	QPropertyAnimation* fade = nullptr;
+	QToolButton* fenButton = nullptr;
 	QToolButton* flightSchoolButton = nullptr;
 	FlightSchoolDialog* flightSchool = nullptr;	//created on first use
 	QToolButton* tutorialButton = nullptr;

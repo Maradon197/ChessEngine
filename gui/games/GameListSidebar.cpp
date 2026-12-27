@@ -280,9 +280,9 @@ GameListSidebar::GameListSidebar(GameLibrary& library, KeyBindings& keyBindings,
 	saveButton = new QPushButton(tr("Save this game"), panel);
 	saveButton->setFocusPolicy(Qt::NoFocus);
 	saveButton->setCursor(Qt::PointingHandCursor);
-	saveButton->setToolTip(tr("Store the moves up to the shown position as a new game"));
 	actions->addWidget(importButton);
 	actions->addWidget(saveButton);
+	setSaveEnabled(true);
 	layout->addLayout(actions);
 	connect(importButton, &QPushButton::clicked, this, &GameListSidebar::openImportDialog);
 	connect(saveButton, &QPushButton::clicked, this, &GameListSidebar::saveRequested);
@@ -343,6 +343,12 @@ bool GameListSidebar::isExpanded() const {
 
 void GameListSidebar::setSaveShown(bool shown) {
 	saveButton->setVisible(shown);
+}
+
+void GameListSidebar::setSaveEnabled(bool enabled) {
+	saveButton->setEnabled(enabled);
+	saveButton->setToolTip(enabled ? tr("Store the moves up to the shown position as a new game")
+		: tr("Only games from the usual starting position can be saved"));
 }
 
 void GameListSidebar::setCurrentGame(const QString& path) {

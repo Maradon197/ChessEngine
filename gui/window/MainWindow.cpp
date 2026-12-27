@@ -1,5 +1,7 @@
 #include "MainWindow.hpp"
 
+#include <optional>
+
 #include <QAction>
 #include <QEvent>
 #include <QGraphicsOpacityEffect>
@@ -12,6 +14,7 @@
 #include "AnalysisSidebar.hpp"
 #include "BoardWidget.hpp"
 #include "Doorman.hpp"
+#include "FenDialog.hpp"
 #include "FlightSchoolDialog.hpp"
 #include "GameLibrary.hpp"
 #include "GameListSidebar.hpp"
@@ -45,6 +48,18 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	QAction* firstAction = toolBar->actions().value(0);
 	toolBar->insertWidget(firstAction, modeSwitch);
 	toolBar->insertSeparator(firstAction);
+
+	toolBar->addSeparator();
+	fenButton = new QToolButton(toolBar);
+	fenButton->setText(QString::fromUtf8("Set up FEN…"));
+	fenButton->setToolTip(tr("Analyse a position given in FEN notation"));
+	fenButton->setFocusPolicy(Qt::NoFocus);
+	toolBar->addWidget(fenButton);
+	connect(fenButton, &QToolButton::clicked, this, [this] {
+		if (const std::optional<Position> position = FenDialog::askForPosition(this)) {
+			emit positionSetupRequested(*position);
+		}
+	});
 
 	//tutorial, at the far right
 	auto* toolBarSpacer = new QWidget(toolBar);
@@ -204,6 +219,10 @@ bool MainWindow::isEngineArrowShown() const {
 
 GameLibrary& MainWindow::getGameLibrary() const {
 	return *gameLibrary;
+}
+
+void MainWindow::setSaveEnabled(bool enabled) {
+	gameList->setSaveEnabled(enabled);
 }
 
 void MainWindow::setCurrentGame(const QString& path) {

@@ -10,7 +10,7 @@ Folders (each is an include directory, headers are included by name alone):
 | `search/`   | search recording, the search window and its tree, depth bar, search settings     |
 | `play/`     | the play view and its new-game / game-over card                                  |
 | `games/`    | saved games: the library on disk and the game list sidebar                       |
-| `window/`   | main window, toolbar, view switch, tutorial, Flight School launcher              |
+| `window/`   | main window, toolbar, view switch, tutorial, FEN dialog, Flight School launcher  |
 
 `Doorman` is the only object the rest of the project talks to. Widgets register themselves with it; nothing touches a widget directly. `app/main.cpp` shows the complete wiring with the core:
 
@@ -23,7 +23,7 @@ window.show();
 return QApplication::exec();
 ```
 
-The GUI depends on the core only through `DataTypes.hpp`; the core never includes anything from `gui/`.
+The widgets depend on the core only through `DataTypes.hpp` (exception: `FenDialog` reads and checks FENs with `Fen.hpp` and `AttackDetector.hpp`); the core never includes anything from `gui/`.
 
 ## IN – core → GUI (public functions, callable from any thread)
 
@@ -66,7 +66,8 @@ The GUI depends on the core only through `DataTypes.hpp`; the core never include
 - Board control (analysis): `setSquareValues` feeds a grayscale field (`ControlField`) that is laid over the squares as a tint while `setControlTintShown` is on; the sidebar slider picks how many plies down the engine's best line it looks (0 = off, last step = to the line's end). A second slider sets its strength (`setControlTintStrength`); both sit in the sidebar's Display section, apart from the Engine section's search settings. The overall score has its own card at the top of the sidebar (`EvalScoreWidget`).
 - Node ids are assigned by the Doorman; `ROOT_NODE` (0) is the start position.
 - Promotion picker: appears only if the legal list holds several promotion moves for the dropped square.
-- New game: `clearTree()` then `setPosition(start)`.
+- New game: `clearTree()` then `setPosition(start)`. For another starting position also call `setTreeOrigin`, so the move numbers fit.
+- "Set up FEN…" in the toolbar opens a position in the analysis as the root of a fresh move tree. Its games can't be saved: the PGN code only knows the usual starting position.
 - The move tree is an overlay shown while M is held: the cursor is hidden, mouse movement pans the tree and the node closest to the middle is selected (same as a click). ←/→ step through the tree when the overlay is closed.
 - Two views, switched with Ctrl+Tab or the Analysis | Play pill in the toolbar: Analysis is everything above; Play shows the same board (the one `BoardWidget` moves between the views, so position and move tree are shared) with two clocks and no evaluation, principles or move tree, and their keys do nothing there. The user plays the color at the bottom. The clocks are display only (`GameClock`): a flag shows up, the result is the core's business. F toggles focus mode (fullscreen, Play only), Esc leaves it.
 - The principle drawer slides up on Ctrl+Space and hides again on Ctrl+Space, Esc or a click above it. The Target Elo slider (starts at 600) switches on everything spotted at or below the target and switches off the rest; principles seen for the first time take their state from it. Principles come from `data/principles.json` (layout documented in the file, read by `util/PrincipleLoader`), identified by their unique title. `setPrinciples` keeps the enabled/useful state of titles it already knows. The difficulty tag follows from `spotElo`. Principles the engine hasn't marked `useful` show an orange "!".

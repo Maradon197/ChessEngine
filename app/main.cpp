@@ -22,6 +22,7 @@
 #include "AttackTables.hpp"
 #include "BoardState.hpp"
 #include "Doorman.hpp"
+#include "Fen.hpp"
 #include "GameLibrary.hpp"
 #include "InsightBuilder.hpp"
 #include "LegalMoveGenerator.hpp"
@@ -48,9 +49,8 @@ bool containsMove(const MoveList& moves, Move move) {
 }
 
 
-void replayMoves(BoardState& board, const std::vector<Move>& moves) {
-	board = BoardState{};
-	board.setStartingPosition();
+void replayMoves(BoardState& board, const Position& root, const std::vector<Move>& moves) {
+	board.setPosition(root);
 	for (Move move : moves) {
 		board.makeMove(move);
 	}
@@ -343,6 +343,8 @@ int main(int argc, char* argv[]) {
 	//core state
 	BoardState board;
 	board.setStartingPosition();
+	const Position startingPosition = board.getPosition();
+	Position rootPosition = startingPosition;	//where the move tree starts, another one after "Set up FEN"
 	LegalMoveGenerator legalMoveGenerator{};
 	MoveList legalMoves{};
 	unsigned positionVersion = 0;	//counts changes that outdate a running search (position, arrows drawn), its answer is dropped then
@@ -487,12 +489,14 @@ int main(int argc, char* argv[]) {
 		doorman.playPremove(*premove);
 	};
 
-	//shows a whole game from the starting position: in a fresh tree, or following the moves already in the tree
+	//shows a whole game from rootPosition: in a fresh tree, or following the moves already in the tree
 	const auto showGame = [&](const std::vector<Move>& moves, bool freshTree) {
-		board = BoardState{};
-		board.setStartingPosition();
+		board.setPosition(rootPosition);
 		if (freshTree) {
+			lineSnapshot.reset();	//belongs to a node of the old tree
 			doorman.clearTree();
+			doorman.setTreeOrigin(rootPosition.fullmove_counter, rootPosition.side_to_move);
+			window.setSaveEnabled(fen::build(rootPosition) == fen::START);	//PGN files always start there
 			doorman.setPosition(board.getPosition());	//into the new root
 		} else {
 			doorman.setCurrentTreeNode(ROOT_NODE);
@@ -630,7 +634,7 @@ int main(int argc, char* argv[]) {
 			std::vector<InsightComparison> comparisons;
 			if (playedMove != 0) {
 				line.pop_back();
-				replayMoves(boardBefore, line);
+				replayMoves(boardBefore, rootPosition, line);
 				comparisons.push_back({InsightSource::PLAYED, MoveNotation::buildMoveString(playedMove, boardBefore.getPosition())});
 			}
 			if (suggestedMove != 0) {
@@ -896,6 +900,9 @@ int main(int argc, char* argv[]) {
 			doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);	//a play search may still run
 		} else if (window.getPlayGameState() == PlayView::GameState::RUNNING
 			&& (!treeHoldsPlayGame || doorman.getMovesToTreeNode(doorman.getCurrentTreeNode()) != playGameMoves)) {
+			if (!treeHoldsPlayGame) {
+				rootPosition = startingPosition;
+			}
 			showGame(playGameMoves, !treeHoldsPlayGame);	//asks the engine itself if it is its turn
 			treeHoldsPlayGame = true;
 			doorman.setBoardInteractive(board.getPosition().side_to_move == window.getPlayUserColor()
@@ -916,6 +923,7 @@ int main(int argc, char* argv[]) {
 		doorman.setBoardOrientation(userColor);
 		insightSide = userColor;
 		doorman.setPremoveSide(std::nullopt);	//drops a premove of the old game
+		rootPosition = startingPosition;
 		showGame({}, true);	//asks the engine right away when it plays white
 		doorman.setBoardInteractive(userColor == WHITE);
 		updatePremoveSide();
@@ -932,9 +940,22 @@ int main(int argc, char* argv[]) {
 		window.setViewMode(ViewMode::ANALYSIS);
 		replayingLine = false;
 		treeHoldsPlayGame = false;
+		rootPosition = startingPosition;
 		showGame(game.moves, true);
 		window.setCurrentGame(path);
 		doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);
+	});
+
+	//toolbar: a position from a FEN goes into the analysis, as the root of a fresh tree
+	QObject::connect(&window, &MainWindow::positionSetupRequested, &doorman, [&](const Position& position) {
+		replayingLine = true;	//no search for the view change, one for the new position below
+		window.setViewMode(ViewMode::ANALYSIS);
+		replayingLine = false;
+		treeHoldsPlayGame = false;
+		rootPosition = position;
+		doorman.clearUserAnnotations();	//drawn for the old position
+		showGame({}, true);
+		window.setCurrentGame({});
 	});
 
 	//analysis: the moves up to the shown position become a new saved game
@@ -954,7 +975,7 @@ int main(int argc, char* argv[]) {
 
 	//the user jumped to another move in the tree: bring the core to the same position
 	QObject::connect(&doorman, &Doorman::treeNodeSelected, &doorman, [&](NodeId id, const Position&) {
-		replayMoves(board, doorman.getMovesToTreeNode(id));
+		replayMoves(board, rootPosition, doorman.getMovesToTreeNode(id));
 		onPositionChanged();
 	});
 
@@ -963,7 +984,7 @@ int main(int argc, char* argv[]) {
 		replayingLine = true;
 		window.setViewMode(ViewMode::ANALYSIS);
 		doorman.setCurrentTreeNode(origin);
-		replayMoves(board, doorman.getMovesToTreeNode(origin));
+		replayMoves(board, rootPosition, doorman.getMovesToTreeNode(origin));
 		onPositionChanged();
 		for (Move move : moves) {
 			const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board

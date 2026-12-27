@@ -37,6 +37,7 @@ qt_add_library(ChessGui STATIC
     window/TutorialLessons.cpp
     window/MainWindow.hpp                   window/MainWindow.cpp
     window/FlightSchoolDialog.hpp           window/FlightSchoolDialog.cpp
+    window/FenDialog.hpp                    window/FenDialog.cpp
 )
 
 #every folder is an include directory, so headers are included by name alone ("BoardWidget.hpp")

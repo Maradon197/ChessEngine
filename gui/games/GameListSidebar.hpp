@@ -27,6 +27,7 @@ public:
 	bool isExpanded() const;
 
 	void setSaveShown(bool shown);	//"save this game" only makes sense in the analysis
+	void setSaveEnabled(bool enabled);	//off for a board set up from a FEN
 	void setCurrentGame(const QString& path);	//the loaded game's card is marked, empty for none
 	void setSuppressed(bool suppressed);	//focus mode: not even the rail
 
