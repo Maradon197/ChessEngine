@@ -49,7 +49,7 @@ GUI and the command line if you want one history (`--out`).
 | | Move flags | Capture / en passant / castle / promotion bits match the board |
 | Rules & board | Make / unmake | Random games: every move undone bit for bit, board invariants hold |
 | | Game end detection | Mate, stalemate, insufficient material, fifty moves, threefold |
-| | FEN round trip | Flight School's own FEN code |
+| | FEN round trip | The core's FEN code (`core/Fen.hpp`) |
 | Evaluation | Evaluation speed | ns per `overallScore` |
 | | Colour symmetry | Mirrored position with colours swapped scores the same |
 | | Sanity | Material expectations, scores of the library positions |
@@ -83,7 +83,7 @@ at compile time, until then the last segment is "Move ordering + rest".
 
 Note for `SearchObserver` users: `leaveNode(score)` gets the score **from the parent's view** (already negated).
 
-The only change outside this folder: `BoardState::setPosition()` (a setter, so a FEN can be loaded).
+What it needs outside this folder: `BoardState::setPosition()` and the FEN code in `core/Fen.hpp`.
 
 ## Adding things
 

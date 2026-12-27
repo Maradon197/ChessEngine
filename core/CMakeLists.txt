@@ -8,6 +8,7 @@ add_library(ChessCore STATIC
     PseudoLegalMoveGenerator.hpp PseudoLegalMoveGenerator.cpp
     LegalMoveGenerator.hpp      LegalMoveGenerator.cpp
     IOHandler.hpp               IOHandler.cpp
+    Fen.hpp                     Fen.cpp
     Zobrist.hpp                 Zobrist.cpp
 )
 
