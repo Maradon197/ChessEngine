@@ -12,9 +12,9 @@
 
 class Doorman;
 
-//"Positional insights": the principles that help one side most and hurt it most right now, next to them the principles
-//a move changes most (the last move, the engine's or a drawn one). Every row is "value +change". A click on a row opens
-//it up to its components, and while the mouse is on one of them the core shows on the board what it is about.
+//"Positional insights": the components that add most to one side's evaluation and take most from it right now, next to
+//them the ones a move changes most (the last move, the engine's or a drawn one). Every row is "value +change" in
+//centipawns, and while the mouse is on one the core shows on the board what it is about.
 //Both parts are side by side if the card is wide enough, otherwise below each other
 class PositionalInsightsWidget : public QWidget {
 	Q_OBJECT
@@ -43,19 +43,11 @@ protected:
 	void hideEvent(QHideEvent* event) override;
 
 private:
-	enum class AreaType {ROW, COMPONENT, SOURCE};
-	//the opened row; the same principle can be in a list and in the changes
-	struct OpenRow {
-		PrincipleId id = PrincipleId::COUNT;	//COUNT: none
-		bool inChanges = false;
-
-		bool operator==(const OpenRow& other) const = default;
-	};
+	enum class AreaType {ROW, SOURCE};
 	struct Area {
 		AreaType type = AreaType::ROW;
 		QRect rect;
 		QString toolTip;
-		OpenRow row;
 		InsightHover hover;
 		InsightSource source = InsightSource::PLAYED;
 	};
@@ -69,7 +61,6 @@ private:
 	//minRows: room for this many rows is kept even if there are fewer, so the card doesn't jump
 	int layoutRows(QPainter* painter, int left, int top, int width, const std::vector<Insight>& rows, std::size_t minRows,
 		bool inChanges, const QString& emptyText) const;
-	int layoutComponents(QPainter* painter, int left, int top, int width, const Insight& insight, bool inChanges) const;
 	void paintNumbers(QPainter& painter, const QRect& rect, int value, int change) const;	//"50 +3", right-aligned
 
 	const Area* findArea(const QPoint& point) const;
@@ -77,7 +68,6 @@ private:
 	void refreshHover();	//the content moved under a mouse that stands still
 
 	PositionalInsights insights;
-	OpenRow openRow;
 	InsightHover currentHover;
 	QColor panelColor;
 	mutable std::vector<Area> areas;	//filled while painting

@@ -27,8 +27,6 @@ constexpr int BAR_HEIGHT = 4;
 constexpr int BAR_GAP = 4;	//between a row's text and its bar
 constexpr int TRIANGLE_SIZE = 9;
 constexpr int TEXT_GAP = 7;
-constexpr int SWATCH_SIZE = 10;
-constexpr int COMPONENT_GAP = 5;
 constexpr int SOURCE_GAP = 6;
 
 const QColor BETTER_COLOR(76, 175, 80);
@@ -165,24 +163,18 @@ bool PositionalInsightsWidget::event(QEvent* event) {
 
 void PositionalInsightsWidget::mouseMoveEvent(QMouseEvent* event) {
 	const Area* area = findArea(event->position().toPoint());
-	setCursor(area && area->type != AreaType::COMPONENT ? Qt::PointingHandCursor : Qt::ArrowCursor);
+	setCursor(area && area->type == AreaType::SOURCE ? Qt::PointingHandCursor : Qt::ArrowCursor);
 	setHover(area ? area->hover : InsightHover{});
 	QWidget::mouseMoveEvent(event);
 }
 
 void PositionalInsightsWidget::mousePressEvent(QMouseEvent* event) {
 	const Area* area = findArea(event->position().toPoint());
-	if (event->button() != Qt::LeftButton || !area || area->type == AreaType::COMPONENT) {
+	if (event->button() != Qt::LeftButton || !area || area->type != AreaType::SOURCE) {
 		QWidget::mousePressEvent(event);
 		return;
 	}
-	if (area->type == AreaType::SOURCE) {
-		emit sourceChosen(area->source);
-		return;
-	}
-	openRow = area->row == openRow ? OpenRow{} : area->row;
-	updateGeometry();
-	update();
+	emit sourceChosen(area->source);
 }
 
 void PositionalInsightsWidget::leaveEvent(QEvent* event) {
@@ -283,7 +275,7 @@ int PositionalInsightsWidget::layoutSources(QPainter* painter, int left, int top
 			painter->drawRoundedRect(QRectF(pill).adjusted(0.5, 0.5, -0.5, -0.5), height / 2.0, height / 2.0);
 			painter->setPen(withAlpha(text, comparison.shown ? 255 : 170));
 			painter->drawText(pill.adjusted(8, 0, -8, 0), Qt::AlignCenter, metrics.elidedText(label, Qt::ElideRight, pillWidth - 14));
-			areas.push_back({AreaType::SOURCE, pill, getSourceToolTip(comparison.source), {}, {}, comparison.source});
+			areas.push_back({AreaType::SOURCE, pill, getSourceToolTip(comparison.source), {}, comparison.source});
 			x += pillWidth + SOURCE_GAP;
 		}
 	}
@@ -299,16 +291,14 @@ int PositionalInsightsWidget::layoutRows(QPainter* painter, int left, int top, i
 	int y = top;
 
 	for (const Insight& row : rows) {
-		const OpenRow area{row.id, inChanges};
-		const bool isOpen = area == openRow;
-		const int openHeight = isOpen ? layoutComponents(nullptr, left, 0, width, row, inChanges) : 0;
+		const InsightHover hover{row.id, inChanges};
 		const QColor changeColor = row.change > 0 ? BETTER_COLOR : row.change < 0 ? WORSE_COLOR : withAlpha(text, 130);
 		if (painter) {
 			const QRect rowRect(left - 6, y, width + 12, rowHeight);
-			if (isOpen) {
+			if (hover == currentHover) {	//in the color its evidence has on the board
 				painter->setPen(Qt::NoPen);
-				painter->setBrush(withAlpha(text, 20));
-				painter->drawRoundedRect(QRectF(rowRect.adjusted(0, 0, 0, openHeight)), 6, 6);
+				painter->setBrush(withAlpha(QColor::fromRgba(INSIGHT_COLOR), 60));
+				painter->drawRoundedRect(QRectF(rowRect), 6, 6);
 			}
 
 			//up: the move brings it into one of the two lists, down: it drops out
@@ -350,13 +340,12 @@ int PositionalInsightsWidget::layoutRows(QPainter* painter, int left, int top, i
 			painter->restore();
 
 			QString toolTip = QString::fromStdString(row.title);
-			if (!row.description.empty()) toolTip += "\n" + QString::fromStdString(row.description);
+			toolTip += "\n" + tr("%1 centipawns of the evaluation").arg(formatSigned(row.value));
 			if (row.enters) toolTip += "\n\n" + tr("With this move it is among the three strongest on its side.");
 			if (row.leaves) toolTip += "\n\n" + tr("With this move it is no longer among the three strongest on its side.");
-			areas.push_back({AreaType::ROW, rowRect, toolTip, area});
-			if (isOpen) layoutComponents(painter, left, y + rowHeight, width, row, inChanges);
+			areas.push_back({AreaType::ROW, rowRect, toolTip, hover});
 		}
-		y += rowHeight + openHeight;
+		y += rowHeight;
 	}
 
 	if (rows.empty() && painter) {
@@ -368,40 +357,6 @@ int PositionalInsightsWidget::layoutRows(QPainter* painter, int left, int top, i
 		y += static_cast<int>(minRows - rows.size()) * rowHeight;
 	}
 	return y;
-}
-
-//what an open principle is made of: each component in the color its evidence has on the board
-int PositionalInsightsWidget::layoutComponents(QPainter* painter, int left, int top, int width, const Insight& insight, bool inChanges) const {
-	const QColor text = palette().color(QPalette::Text);
-	const QFont smallFont = makeSmallFont(font());
-	const QFontMetrics metrics(smallFont);
-	const int numbersWidth = 2 * QFontMetrics(makeBoldFont(font())).horizontalAdvance(MINUS_SIGN + "100") + TEXT_GAP;
-	int y = top + COMPONENT_GAP;
-	for (const InsightComponent& component : insight.components) {
-		if (painter) {
-			const InsightHover hover{component.id, component.color, inChanges};
-			const QRect rowRect(left - 6, y, width + 12, metrics.height() + COMPONENT_GAP);	//no gaps: the board doesn't flicker in between
-			if (hover == currentHover) {
-				QColor tint = QColor::fromRgba(component.color);
-				tint.setAlpha(60);
-				painter->fillRect(rowRect, tint);
-			}
-			areas.push_back({AreaType::COMPONENT, rowRect, {}, {}, hover});
-			const QRectF swatch(left + 2, y + (rowRect.height() - SWATCH_SIZE) / 2.0, SWATCH_SIZE, SWATCH_SIZE);
-			painter->setPen(Qt::NoPen);
-			painter->setBrush(QColor::fromRgba(component.color));
-			painter->drawRoundedRect(swatch, 2.5, 2.5);
-			const int textLeft = left + 2 + SWATCH_SIZE + TEXT_GAP;
-			const int textWidth = left + width - numbersWidth - TEXT_GAP - textLeft;
-			painter->setFont(smallFont);
-			painter->setPen(withAlpha(text, 200));
-			painter->drawText(QRect(textLeft, y, textWidth, rowRect.height()), Qt::AlignLeft | Qt::AlignVCenter,
-				metrics.elidedText(QString::fromStdString(component.name), Qt::ElideRight, textWidth));
-			paintNumbers(*painter, QRect(left + width - numbersWidth, y, numbersWidth, rowRect.height()), component.value, component.change);
-		}
-		y += metrics.height() + COMPONENT_GAP;
-	}
-	return y + ROW_PADDING;
 }
 
 void PositionalInsightsWidget::paintNumbers(QPainter& painter, const QRect& rect, int value, int change) const {

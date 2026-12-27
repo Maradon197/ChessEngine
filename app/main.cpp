@@ -364,7 +364,7 @@ int main(int argc, char* argv[]) {
 	//the tint doesn't run back and forth through the shallow depths
 	int settledDepth = 0;
 	int reachedDepth = 0;	//the depth the running (or last) analysis search has finished
-	PositionScores shownScores;	//analysis: every component and principle of the shown position, calculated once per position
+	PositionScores shownScores;	//analysis: what every component is worth in the shown position, calculated once per position
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
 	std::function<void()> updateInsights;	//below: the "Positional insights" card and what the board shows of it
 	InsightHover insightHover;	//the component of the card under the mouse, the board shows its evidence
@@ -550,7 +550,7 @@ int main(int argc, char* argv[]) {
 		if (insightHover.component != ComponentId::COUNT) {
 			//a change that hasn't happened yet: the evidence as it would be after the move, next to that move's arrow
 			const bool afterMove = insightHover.inChanges && comparedScores && comparedSource != InsightSource::PLAYED;
-			doorman.setEvidence(buildEvidence(afterMove ? *comparedScores : shownScores, insightHover.component, insightHover.color));
+			doorman.setEvidence(buildEvidence(afterMove ? *comparedScores : shownScores, insightHover.component));
 			showArrow = showArrow && afterMove && comparedSource == InsightSource::SUGGESTED;
 		}
 		if (showArrow) {
@@ -593,7 +593,7 @@ int main(int argc, char* argv[]) {
 
 	//analysis: the card compares the shown position with the one before the last move, or with the one after the engine's
 	//move or after the arrow the user drew last. A new arrow takes over right away, otherwise it is what the user chose
-	//many changes can come at once (the target Elo slider switches a dozen principles), so it runs once they are through
+	//several changes can come at once, so it runs once they are through
 	Color insightSide = WHITE;	//the side at the bottom of the board
 	InsightSource chosenSource = InsightSource::PLAYED;
 	Move dismissedDrawnMove = 0;	//the user chose another move although this one is drawn
@@ -662,15 +662,8 @@ int main(int argc, char* argv[]) {
 				}
 			}
 
-			EnabledPrinciples enabled{};
-			for (const Principle& principle : doorman.getPrinciples()) {
-				const auto index = static_cast<std::size_t>(principle.id);
-				if (index < enabled.size()) {
-					enabled[index] = principle.enabled;
-				}
-			}
 			PositionalInsights insights = buildInsights(shownScores, comparedScores ? &*comparedScores : nullptr,
-				comparedSource == InsightSource::PLAYED, enabled, insightSide);
+				comparedSource == InsightSource::PLAYED, insightSide);
 			insights.comparisons = std::move(comparisons);
 			doorman.setInsights(insights);
 			showEngineAnnotations();
@@ -852,11 +845,6 @@ int main(int argc, char* argv[]) {
 	});
 
 	QObject::connect(&window, &MainWindow::engineArrowShownChanged, &doorman, [&](bool) {
-		updateInsights();
-	});
-
-	//the card only knows enabled principles
-	QObject::connect(&doorman, &Doorman::principleEnabledChanged, &doorman, [&](const std::string&, bool) {
 		updateInsights();
 	});
 

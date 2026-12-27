@@ -138,31 +138,21 @@ struct Principle {
 	bool useful = false;   //decided by the engine
 };
 
-//"Positional insights": how many principles each of the two lists and the changes hold at most
+//"Positional insights": how many components each of the two lists and the changes hold at most
 constexpr std::size_t INSIGHT_LIST_SIZE = 3;
 constexpr std::size_t INSIGHT_CHANGES_SIZE = 6;	//as many rows as both lists together
 
-//one component of a principle, shown when the principle is opened up
-struct InsightComponent {
-	ComponentId id = ComponentId::COUNT;
-	std::string name;	//as in ComponentId
-	int value = 0;
-	int change = 0;
-	ColorValue color = 0;	//its row and its evidence on the board
+//the hovered row and its evidence on the board; away from the green and red of the changes and the board's own arrow colors
+constexpr ColorValue INSIGHT_COLOR = 0xFF22B8F0;
 
-	bool operator==(const InsightComponent& other) const = default;
-};
-
-//one principle as the card shows it, from the view of PositionalInsights::side
+//one component as the card shows it, from the view of PositionalInsights::side
 struct Insight {
-	PrincipleId id = PrincipleId::COUNT;
+	ComponentId id = ComponentId::COUNT;
 	std::string title;
-	std::string description;
-	int value = 0;	//in the shown position, [-100, 100]
+	int value = 0;	//what it adds to the evaluation of the shown position, in centipawns
 	int change = 0;	//what the compared move does to it: did (played) or would do
 	bool enters = false;	//that move brings it into one of the two lists
 	bool leaves = false;	//...or pushes it out
-	std::vector<InsightComponent> components;
 
 	bool operator==(const Insight& other) const = default;
 };
@@ -192,7 +182,6 @@ struct PositionalInsights {
 //the component under the mouse in the card
 struct InsightHover {
 	ComponentId component = ComponentId::COUNT;	//COUNT: none
-	ColorValue color = 0;
 	bool inChanges = false;	//in the changes, not in one of the two lists
 
 	bool operator==(const InsightHover& other) const = default;

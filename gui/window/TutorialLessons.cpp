@@ -113,13 +113,13 @@ std::vector<TutorialLesson> buildTutorialLessons() {
 			.target = TutorialTarget::ANALYSIS_ENGINE,
 		},
 
-		//"Positional insights": the strongest principles for and against, and what a move changes
+		//"Positional insights": the strongest components for and against, and what a move changes
 		{
 			.text = QObject::tr(
 				"### Positional insights\n"
-				"The principles that help and hurt you most right now, and what the last move or an arrow you draw **changes**.\n"
+				"What helps and hurts you most right now, and what the last move or an arrow you draw **changes**.\n"
 				"\n"
-				"Click one to open it, then hover over its parts to see on the board what they are about."),
+				"Hover over one to see on the board what it is about."),
 			.view = ViewMode::ANALYSIS,
 			.target = TutorialTarget::INSIGHTS_CARD,
 		},

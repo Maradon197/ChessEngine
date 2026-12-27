@@ -32,7 +32,7 @@ The widgets depend on the core only through `DataTypes.hpp` (exception: `FenDial
 | Board       | `setPosition`, `playMove(move, label)`, `setLegalMoves`, `clearLegalMoves`, `setLastMove`, `clearLastMove`, `setBoardOrientation`, `setBoardInteractive` |
 | Annotations | `setUserHighlights/Arrows`, `clearUserAnnotations`, `setEngineHighlights/Arrows`, `setEvidence` (squares and thin arrows in their own colour), `clearEngineAnnotations`                                               |
 | Evaluation  | `setOverallCentipawns`, `setOverallMate`, `clearOverallEval`, `setCriterion(EvalCriterion, -3..3)`, `clearCriteria`                                      |
-| Insights    | `setInsights(PositionalInsights)` – "Positional insights" card: the 3 highest and 3 lowest principles by the value they return, and up to 6 that a move changes most |
+| Insights    | `setInsights(PositionalInsights)` – "Positional insights" card: the 3 components that add most to the evaluation and the 3 that take most from it (raw values x Texel-tuned weights, in centipawns), and up to 6 that a move changes most |
 | Move tree   | `setTreeOrigin`, `addTreeNode(parent, move, position, label)` → id, `removeTreeNode`, `clearTree`, `setCurrentTreeNode`                                  |
 | Principles  | `setPrinciples(list)`, `setPrincipleEnabled(title, enabled)`, `setPrincipleUseful(title, useful)`, `setPrincipleProblems(texts)`                       |
 | Appearance  | `setThemeMode`, `setColor(ColorRole, 0xAARRGGBB)`, `resetColors`                                                                                         |
