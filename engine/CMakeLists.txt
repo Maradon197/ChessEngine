@@ -2,6 +2,7 @@ add_library(ChessEngine STATIC
     EngineTypes.hpp
     RheaVersion.hpp
     eval/Evaluator.hpp                              eval/Evaluator.cpp
+    eval/TunedWeights.hpp
     eval/principles/PrincipleFunctions.hpp
     eval/principles/PrincipleRegistry.hpp           eval/principles/PrincipleRegistry.cpp
     eval/principles/DevelopmentPrinciples.cpp
@@ -11,6 +12,7 @@ add_library(ChessEngine STATIC
     eval/principles/AttackPrinciples.cpp
     eval/principles/EndgamePrinciples.cpp
     eval/components/ComponentFunctions.hpp
+    eval/components/AllRawValues.hpp                eval/components/AllRawValues.cpp
     eval/components/ComponentRegistry.hpp           eval/components/ComponentRegistry.cpp
     eval/components/KingComponents.cpp
     eval/components/DevelopmentComponents.cpp

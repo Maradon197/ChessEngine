@@ -12,9 +12,9 @@
 #include "EvalCriteriaWidget.hpp"
 #include "ControlField.hpp"
 #include "EvalScoreWidget.hpp"
-#include "MoveExplanationWidget.hpp"
 #include "MoveTreeOverlay.hpp"
 #include "PlayView.hpp"
+#include "PositionalInsightsWidget.hpp"
 #include "PrincipleDrawer.hpp"
 #include "Theme.hpp"
 
@@ -138,8 +138,8 @@ void Doorman::setEngineArrows(const std::vector<Arrow>& arrows) {
 	runInGuiThread([this, arrows] { if (board) board->setEngineArrows(arrows); });
 }
 
-void Doorman::setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares) {
-	runInGuiThread([this, ghosts, fadedSquares] { if (board) board->setEngineGhosts(ghosts, fadedSquares); });
+void Doorman::setEvidence(const Evidence& evidence) {
+	runInGuiThread([this, evidence] { if (board) board->setEvidence(evidence); });
 }
 
 void Doorman::clearEngineAnnotations() {
@@ -224,16 +224,8 @@ void Doorman::setControlTintShown(bool shown) {
 	});
 }
 
-void Doorman::setMoveExplanations(const std::vector<MoveExplanation>& explanations) {
-	runInGuiThread([this, explanations] { if (moveExplanation) moveExplanation->setExplanations(explanations); });
-}
-
-void Doorman::clearMoveExplanations() {
-	runInGuiThread([this] { if (moveExplanation) moveExplanation->setExplanations({}); });
-}
-
-void Doorman::clearExplanationPick() {
-	runInGuiThread([this] { if (moveExplanation) moveExplanation->setPick({}); });
+void Doorman::setInsights(const PositionalInsights& insights) {
+	runInGuiThread([this, insights] { if (positionalInsights) positionalInsights->setInsights(insights); });
 }
 
 void Doorman::setTreeOrigin(Clock fullmoveNumber, Color sideToMove) {
@@ -452,10 +444,11 @@ void Doorman::attach(EvalCriteriaWidget& evalCriteriaWidget) {
 	applyColors();
 }
 
-void Doorman::attach(MoveExplanationWidget& moveExplanationWidget) {
-	moveExplanation = &moveExplanationWidget;
+void Doorman::attach(PositionalInsightsWidget& positionalInsightsWidget) {
+	positionalInsights = &positionalInsightsWidget;
 	applyColors();
-	connect(&moveExplanationWidget, &MoveExplanationWidget::picked, this, &Doorman::explanationPicked);
+	connect(&positionalInsightsWidget, &PositionalInsightsWidget::hovered, this, &Doorman::insightHovered);
+	connect(&positionalInsightsWidget, &PositionalInsightsWidget::sourceChosen, this, &Doorman::insightSourceChosen);
 }
 
 void Doorman::attach(PrincipleDrawer& principleDrawerWidget) {
@@ -517,7 +510,7 @@ void Doorman::applyColors() {
 			case ColorRole::EVAL_PANEL:
 				if (evalScore) evalScore->setPanelColor(color);
 				if (evalCriteria) evalCriteria->setPanelColor(color);
-				if (moveExplanation) moveExplanation->setPanelColor(color);
+				if (positionalInsights) positionalInsights->setPanelColor(color);
 				break;
 			case ColorRole::MOVES_PANEL:
 				if (moveTree) moveTree->setPanelColor(color);

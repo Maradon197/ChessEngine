@@ -20,7 +20,7 @@ class BoardWidget;
 class MoveTreeOverlay;
 class EvalScoreWidget;
 class EvalCriteriaWidget;
-class MoveExplanationWidget;
+class PositionalInsightsWidget;
 class PlayView;
 class PrincipleDrawer;
 
@@ -47,7 +47,7 @@ public:
 	void clearUserAnnotations();
 	void setEngineHighlights(const std::vector<Highlight>& highlights);
 	void setEngineArrows(const std::vector<Arrow>& arrows);
-	void setEngineGhosts(const std::vector<GhostPiece>& ghosts, const std::vector<Square>& fadedSquares);	//cleared with the other engine annotations
+	void setEvidence(const Evidence& evidence);	//squares and thin arrows in their own color, cleared with the other engine annotations
 	void clearEngineAnnotations();
 	//premoves, GUI thread only: see BoardWidget; nullopt = no premoves
 	void setPremoveSide(std::optional<Color> side);
@@ -65,9 +65,7 @@ public:
 	void setSquareValues(const SquareValues& values, float balance = 0);	//board control tint, positive: good for white; balance tilts the whole map
 	void setControlTintShown(bool shown);	//the tint on the board, off: the squares as they are
 	void setControlTintStrength(qreal strength);	//0 nothing .. 1 a full overlay (GUI thread)
-	void setMoveExplanations(const std::vector<MoveExplanation>& explanations);	//why the arrows' moves are good, in the analysis sidebar
-	void clearMoveExplanations();
-	void clearExplanationPick();	//the card's picked principle row goes back to normal
+	void setInsights(const PositionalInsights& insights);	//the "Positional insights" card in the analysis sidebar
 
 	//move tree
 	void setTreeOrigin(Clock fullmoveNumber, Color sideToMove);
@@ -104,7 +102,7 @@ public:
 	void attach(MoveTreeOverlay& moveTreeOverlay);
 	void attach(EvalScoreWidget& evalScoreWidget);
 	void attach(EvalCriteriaWidget& evalCriteriaWidget);
-	void attach(MoveExplanationWidget& moveExplanationWidget);
+	void attach(PositionalInsightsWidget& positionalInsightsWidget);
 	void attach(PrincipleDrawer& principleDrawerWidget);
 	void attach(PlayView& playView);
 
@@ -115,7 +113,8 @@ signals:
 	void userAnnotationsChanged(const std::vector<Highlight>& highlights, const std::vector<Arrow>& arrows);
 	void treeNodeSelected(NodeId id, const Position& position);	//board already shows the position
 	void principleEnabledChanged(const std::string& title, bool enabled);	//user switched a principle on or off
-	void explanationPicked(const ExplanationPick& pick);	//a principle row of the "why this move" card was clicked, move 0: unpicked
+	void insightHovered(const InsightHover& hover);	//the mouse is on another component of the "Positional insights" card, or on none
+	void insightSourceChosen(InsightSource source);	//the user wants the changes of this move
 	void engineMoveRequested(const Position& position);	//play view: the engine's side is to move, search (limit from the play view) and answer like a user move
 
 private:
@@ -132,7 +131,7 @@ private:
 	QPointer<MoveTreeOverlay> moveTree;
 	QPointer<EvalScoreWidget> evalScore;
 	QPointer<EvalCriteriaWidget> evalCriteria;
-	QPointer<MoveExplanationWidget> moveExplanation;
+	QPointer<PositionalInsightsWidget> positionalInsights;
 	QPointer<PrincipleDrawer> principleDrawer;
 
 	std::atomic<NodeId> nextNodeId{ROOT_NODE + 1};

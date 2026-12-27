@@ -187,6 +187,7 @@ CheckResult checkFenRoundTrip(Context&);
 CheckResult checkEvalSpeed(Context&);
 CheckResult checkEvalSymmetry(Context&);
 CheckResult checkEvalSanity(Context&);
+CheckResult checkAllRawValues(Context&);
 CheckResult checkPrinciples(Context&);
 
 CheckResult checkSearchDepth(Context&);

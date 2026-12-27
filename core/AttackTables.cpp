@@ -3,19 +3,21 @@
 #include "DataTypes.hpp"
 #include "Bitboard.hpp"
 
-#include "DebugTestStuff.hpp"
+#include "MagicBitboards.hpp"
 
-namespace {
-	//lookup tables for piece attacks
+namespace attack_tables {
 	Bitboard pawn_attacks[2][64]{};
 	Bitboard knight_attacks[64]{};
 	Bitboard king_attacks[64]{};
+}
+using namespace attack_tables;
+
+namespace {
+	//lookup tables for piece attacks
 
 	Bitboard bishop_rays[64]{};
 	Bitboard rook_rays[64]{};
 	Bitboard queen_rays[64]{};
-
-	//TODO: Magic Bitboards for sliding pieces
 }
 
 void initPawnAttacks() {
@@ -133,31 +135,19 @@ void initAttackTables() {
 	initBishopRays();
 	initRookRays();
 	initQueenRays();
+
+	initMagicBitboards();
 }
 
 
-Bitboard getPawnAttacks(Color color, Square sq) {
-	return pawn_attacks[color][sq];
-}
+Bitboard getSquaresBetween(Square a, Square b) {
+	const Bitboard a_bb = BB::oneSquareBB(a);
+	const Bitboard b_bb = BB::oneSquareBB(b);
 
-Bitboard getKnightAttacks(Square sq) {
-	return knight_attacks[sq];
-}
-
-Bitboard getKingAttacks(Square sq) {
-	return king_attacks[sq];
-}
-
-Bitboard getBishopAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	//TODO: magic bitboards
-	return getBishopAttacksSlow(sq, own_occupancy, enemy_occupancy);
-}
-
-Bitboard getRookAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	//TODO: magic bitboards
-	return getRookAttacksSlow(sq, own_occupancy, enemy_occupancy);
-}
-
-Bitboard getQueenAttacks(Square sq, Bitboard own_occupancy, Bitboard enemy_occupancy) {
-	return getBishopAttacks(sq, own_occupancy, enemy_occupancy) | getRookAttacks(sq, own_occupancy, enemy_occupancy);
+	//both look at each other: only the squares between them are seen by both
+	if (BB::getFileRankMask(a) & b_bb)
+		return getRookAttacks(a, 0, b_bb) & getRookAttacks(b, 0, a_bb);
+	if (BB::getDiagonalMask(a) & b_bb)
+		return getBishopAttacks(a, 0, b_bb) & getBishopAttacks(b, 0, a_bb);
+	return 0;
 }

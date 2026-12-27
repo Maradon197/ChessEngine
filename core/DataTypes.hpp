@@ -34,6 +34,8 @@ constexpr std::size_t MAX_MOVES = 256;
 struct MoveList {
 	Move moves[MAX_MOVES];
 	std::size_t count = 0;
+
+	MoveList() {}	//moves stay uninitialized on purpose: zeroing 1 KB per list is slow, only the first [count] entries are valid
 };
 
 //MEMORY LAYOUT OF CASTLING INFO:

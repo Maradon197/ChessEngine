@@ -14,7 +14,7 @@ qt_add_library(ChessGui STATIC
     analysis/PrincipleDrawer.hpp            analysis/PrincipleDrawer.cpp
     analysis/EvalScoreWidget.hpp            analysis/EvalScoreWidget.cpp
     analysis/EvalCriteriaWidget.hpp         analysis/EvalCriteriaWidget.cpp
-    analysis/MoveExplanationWidget.hpp      analysis/MoveExplanationWidget.cpp
+    analysis/PositionalInsightsWidget.hpp   analysis/PositionalInsightsWidget.cpp
     analysis/AnalysisSidebar.hpp            analysis/AnalysisSidebar.cpp
     #search
     search/SearchRecorder.hpp               search/SearchRecorder.cpp
@@ -37,6 +37,7 @@ qt_add_library(ChessGui STATIC
     window/TutorialLessons.cpp
     window/MainWindow.hpp                   window/MainWindow.cpp
     window/FlightSchoolDialog.hpp           window/FlightSchoolDialog.cpp
+    window/FenDialog.hpp                    window/FenDialog.cpp
 )
 
 #every folder is an include directory, so headers are included by name alone ("BoardWidget.hpp")

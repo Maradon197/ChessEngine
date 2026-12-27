@@ -1,40 +1,37 @@
 #include "ComponentRegistry.hpp"
 
-#include <array>
-
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
 
-namespace { //This looks like unnecessary overhead, but I believe it may come in handy in future re-calc checks
-    inline float evaluateScore(const EvalContext& ctx, std::size_t component_index) {
-        return COMPONENTS[component_index].calculateScore(ctx);
-    }
+ComponentResults evaluateAllScores(const EvalContext& ctx) {
+    ComponentResults results;
 
-    inline EvidenceBitboards gatherEvidence(const EvalContext& ctx, std::size_t component_index) {
-        return COMPONENTS[component_index].gatherEvidence(ctx);
-    }
-}
-
-std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllScores (const EvalContext& ctx) {
-    std::array<ComponentResult, size_t(ComponentId::COUNT)> results{};
-
-    for(std::size_t i = 0; i < static_cast<std::size_t>(ComponentId::COUNT); ++i) {
-		results[i].score = { evaluateScore(ctx, i) };
+    for (const ComponentInfo& component : COMPONENTS) {
+        results[component.id].score = component.calculateScore(ctx);
     }
 
     return results;
 }
 
-std::array<ComponentResult, size_t(ComponentId::COUNT)> evaluateAllWithEvidence (const EvalContext& ctx) {
-    std::array<ComponentResult, size_t(ComponentId::COUNT)> results{};
+ComponentResults evaluateAllScoresWithEvidence(const EvalContext& ctx) {
+    ComponentResults results = evaluateAllScores(ctx);
 
-    for(std::size_t i = 0; i < static_cast<std::size_t>(ComponentId::COUNT); ++i) {
-        results[i] = {
-            evaluateScore(ctx, i),
-            gatherEvidence(ctx, i)
-        };
+    for (const ComponentInfo& component : COMPONENTS) {
+        results[component.id].evidence = component.gatherEvidence(ctx);
     }
 
     return results;
 }
 
+std::vector<int> collectRawValues(const EvalContext& ctx) {
+    std::vector<int> row;
+
+    for (const ComponentInfo& component : COMPONENTS) {
+        const RawValues raw = component.gatherRawValues(ctx);
+        row.insert(row.end(), raw.own.begin(), raw.own.begin() + raw.count);
+        if (component.isSigned)
+            row.insert(row.end(), raw.enemy.begin(), raw.enemy.begin() + raw.count);
+    }
+
+    return row;
+}

@@ -3,6 +3,8 @@
 #include <limits>
 
 #include "Evaluator.hpp"
+#include "ComponentRegistry.hpp"
+#include "AllRawValues.hpp"
 #include "PrincipleRegistry.hpp"
 
 #include "Fen.hpp"
@@ -69,7 +71,7 @@ CheckResult checkEvalSanity(Context&) {
 	Evaluator evaluator;
 	struct Expectation { const char* name; const char* fen; double min, max; };	//white's view, pawns
 	const std::vector<Expectation> expectations = {
-		{ "Start position is about equal", fen::START, -0.35, 0.35 },
+		{ "Start position is about equal", fen::START, -0.35, 0.75 },	//includes the bonus for the side to move
 		{ "White up a queen", "4k3/8/8/8/8/8/8/3QK3 w - - 0 1", 5, 100 },
 		{ "Black up a queen, white to move", "3qk3/8/8/8/8/8/8/4K3 w - - 0 1", -100, -5 },
 		{ "Black up a queen, black to move", "3qk3/8/8/8/8/8/8/4K3 b - - 0 1", -100, -5 },
@@ -103,6 +105,45 @@ CheckResult checkEvalSanity(Context&) {
 	return result;
 }
 
+//the search uses collectAllRawValues, everything else the component functions: both must agree
+CheckResult checkAllRawValues(Context& context) {
+	CheckResult result;
+	context.report("sampling positions");
+	std::vector<Position> positions = randomPositions(60, 160, 4711);
+	for (const TestPosition& position : getTestPositions()) positions.push_back(boardFromFen(position.fen).getPosition());
+
+	Table table{ "Different values (first 8)", { "Position", "ComponentId", "Value", "Component function", "Shared" }, {}, {} };
+	int wrong = 0;
+	for (const Position& pos : positions) {
+		if (context.cancelled()) break;
+		AllRawValues shared;
+		collectAllRawValues(pos, shared);
+		for (std::size_t id = 0; id < COMPONENTS.size(); ++id) {
+			const RawValues single = COMPONENTS[id].gatherRawValues(EvalContext{ pos });
+			const auto report = [&](const std::string& value, int expected, int found) {
+				++wrong;
+				if (table.rows.size() >= 8) return;
+				table.rows.push_back({ fen::build(pos), std::to_string(id), value, std::to_string(expected), std::to_string(found) });
+				table.rowStatus.push_back(Status::FAIL);
+			};
+			if (single.count != RAW_VALUE_COUNTS[id]) {
+				report("number of values", static_cast<int>(single.count), RAW_VALUE_COUNTS[id]);
+				continue;
+			}
+			for (std::size_t i = 0; i < single.count; ++i) {
+				const int own = shared.get(pos.side_to_move, COMPONENTS[id].id, i), enemy = shared.get(!pos.side_to_move, COMPONENTS[id].id, i);
+				if (own != single.own[i]) report("own " + std::to_string(i), single.own[i], own);
+				if (enemy != single.enemy[i]) report("enemy " + std::to_string(i), single.enemy[i], enemy);
+			}
+		}
+	}
+	result.status = wrong ? Status::FAIL : Status::PASS;
+	result.summary = wrong ? std::to_string(wrong) + " raw values differ: a component changed in only one of the two places"
+		: "all raw values of " + std::to_string(positions.size()) + " positions are the same as from the component functions";
+	if (!table.rows.empty()) result.blocks.push_back(table);
+	return result;
+}
+
 CheckResult checkPrinciples(Context& context) {
 	CheckResult result;
 	context.report("sampling positions");
@@ -112,28 +153,30 @@ CheckResult checkPrinciples(Context& context) {
 	struct Row { std::string title; double ns = 0; float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest(); bool broken = false; };
 	std::vector<Row> rows;
 	int varying = 0, broken = 0;
-	double totalNs = 0;
-	for (const PrincipleInfo& principle : PRINCIPLES) {
-		if (context.cancelled()) break;
-		Row row{ std::string(principle.title) };
-		if (!principle.calculateScore) { row.broken = true; rows.push_back(row); ++broken; continue; }
-		for (const Position& pos : positions) {
-			const EvalContext evalContext{ pos };
-			const float value = principle.calculateScore(evalContext);
+	double totalNs = 0, componentNs = 0;
+	for (const PrincipleInfo& principle : PRINCIPLES) rows.push_back(Row{ std::string(principle.title) });
+	for (std::size_t i = 0; i < positions.size() && !context.cancelled(); ++i) {
+		//the components are calculated once per position, every principle is only a sum of them
+		const EvalContext evalContext{ positions[i] };
+		const ComponentResults components = evaluateAllScores(evalContext);
+		const bool timed = i >= positions.size() - getTestPositions().size();	//timing on a handful of positions is enough
+		if (timed) componentNs += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(evaluateAllScores(evalContext)[ComponentId::CENTER_CONTROL].score)); }, 2);
+		for (std::size_t p = 0; p < PRINCIPLES.size(); ++p) {
+			Row& row = rows[p];
+			const float value = PRINCIPLES[p].evaluate(components).score;
 			if (!std::isfinite(value) || value < -100.0f || value > 100.0f) row.broken = true;
 			row.low = std::min(row.low, value);
 			row.high = std::max(row.high, value);
+			if (timed) row.ns += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(PRINCIPLES[p].evaluate(components).score * 1000)); }, 2);
 		}
-		//timing on a handful of positions is enough
-		for (std::size_t i = positions.size() - getTestPositions().size(); i < positions.size(); ++i) {
-			const EvalContext evalContext{ positions[i] };
-			row.ns += nanosecondsPerCall([&] { sink(static_cast<std::uint64_t>(principle.calculateScore(evalContext) * 1000)); }, 2);
-		}
+	}
+	componentNs /= static_cast<double>(getTestPositions().size());
+	totalNs = componentNs;
+	for (Row& row : rows) {
 		row.ns /= static_cast<double>(getTestPositions().size());
 		totalNs += row.ns;
 		if (row.low != row.high) ++varying;
 		if (row.broken) ++broken;
-		rows.push_back(row);
 	}
 
 	BarChart chart{ "Cost per principle", "implemented principles · log scale", true, true, {}, ValueKind::NANOSECONDS };
@@ -158,7 +201,7 @@ CheckResult checkPrinciples(Context& context) {
 	result.metrics.push_back({ "eval.principles.implemented", "Principles with varying output", static_cast<double>(varying), "", false });
 	result.metrics.push_back({ "eval.principles.ns.total", "All principles, one position", totalNs, "ns", true });
 	result.status = broken ? Status::FAIL : Status::INFO;
-	result.summary = std::to_string(varying) + " of " + std::to_string(rows.size()) + " principles give varying output; all of them together cost " + formatNs(totalNs) + " per position"
+	result.summary = std::to_string(varying) + " of " + std::to_string(rows.size()) + " principles give varying output; together with the components they need they cost " + formatNs(totalNs) + " per position"
 		+ (broken ? ", " + std::to_string(broken) + " out of [-100, 100] or NaN" : "");
 	return result;
 }

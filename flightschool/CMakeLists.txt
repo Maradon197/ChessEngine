@@ -3,7 +3,6 @@ add_library(ChessFlightSchool STATIC
     FlightSchool.hpp        FlightSchool.cpp
     Results.hpp
     Internal.hpp            Internal.cpp
-    Fen.hpp                 Fen.cpp
     Positions.hpp           Positions.cpp
     Report.hpp              Report.cpp
     checks/MoveGenChecks.cpp

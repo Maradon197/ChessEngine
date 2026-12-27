@@ -1,12 +1,13 @@
-#ifndef INCLUDED__FLIGHT_SCHOOL__FEN_HPP
-#define INCLUDED__FLIGHT_SCHOOL__FEN_HPP
+#ifndef FEN_HPP
+#define FEN_HPP
 
 #include <optional>
 #include <string>
 
 #include "DataTypes.hpp"
 
-//FEN in and out, only for Flight School (the core has no FEN support yet)
+//FEN in and out
+//parse only checks the notation, not whether the position is legal (kings, checks, ...)
 namespace fen {
 
 inline constexpr const char* START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";

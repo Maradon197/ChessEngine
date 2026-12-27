@@ -22,11 +22,12 @@
 #include "AttackTables.hpp"
 #include "BoardState.hpp"
 #include "Doorman.hpp"
+#include "Fen.hpp"
 #include "GameLibrary.hpp"
+#include "InsightBuilder.hpp"
 #include "LegalMoveGenerator.hpp"
 #include "MoveBits.hpp"
 #include "MainWindow.hpp"
-#include "MoveExplainer.hpp"
 #include "MoveNotation.hpp"
 #include "RheaVersion.hpp"
 #include "TutorialOverlay.hpp"
@@ -48,9 +49,8 @@ bool containsMove(const MoveList& moves, Move move) {
 }
 
 
-void replayMoves(BoardState& board, const std::vector<Move>& moves) {
-	board = BoardState{};
-	board.setStartingPosition();
+void replayMoves(BoardState& board, const Position& root, const std::vector<Move>& moves) {
+	board.setPosition(root);
 	for (Move move : moves) {
 		board.makeMove(move);
 	}
@@ -328,17 +328,6 @@ private:
 	bool done = false;
 };
 
-bool hasExplanationRow(const std::vector<MoveExplanation>& explanations, const ExplanationPick& pick) {
-	for (const MoveExplanation& explanation : explanations) {
-		if (explanation.move != pick.move) continue;
-		const std::vector<PrincipleReason>& rows = pick.objection ? explanation.objections : explanation.reasons;
-		if (std::any_of(rows.begin(), rows.end(), [&](const PrincipleReason& row) { return row.id == pick.id; })) {
-			return true;
-		}
-	}
-	return false;
-}
-
 } // !namespace
 
 int main(int argc, char* argv[]) {
@@ -354,6 +343,8 @@ int main(int argc, char* argv[]) {
 	//core state
 	BoardState board;
 	board.setStartingPosition();
+	const Position startingPosition = board.getPosition();
+	Position rootPosition = startingPosition;	//where the move tree starts, another one after "Set up FEN"
 	LegalMoveGenerator legalMoveGenerator{};
 	MoveList legalMoves{};
 	unsigned positionVersion = 0;	//counts changes that outdate a running search (position, arrows drawn), its answer is dropped then
@@ -373,9 +364,10 @@ int main(int argc, char* argv[]) {
 	//the tint doesn't run back and forth through the shallow depths
 	int settledDepth = 0;
 	int reachedDepth = 0;	//the depth the running (or last) analysis search has finished
+	PositionScores shownScores;	//analysis: what every component is worth in the shown position, calculated once per position
 	std::function<void()> requestSearch;	//below: whatever the shown view wants from the engine for the core's position
-	std::function<void()> updateExplanations;	//below: why the arrows' moves are good, while the engine's arrow is shown
-	ExplanationPick explanationPick;	//the principle row of the card whose meaning the board shows, move 0: none
+	std::function<void()> updateInsights;	//below: the "Positional insights" card and what the board shows of it
+	InsightHover insightHover;	//the component of the card under the mouse, the board shows its evidence
 
 	doorman.setPosition(board.getPosition());
 	showDemoValues(doorman, board, legalMoveGenerator);
@@ -418,18 +410,23 @@ int main(int argc, char* argv[]) {
 		doorman.setGameStatus(board.getGameStatus(legalMoveGenerator.generateLegalMovesInPosition(position, board)));
 	};
 
+	const auto updateScores = [&] {
+		if (window.getViewMode() == ViewMode::ANALYSIS) {
+			shownScores = scorePosition(board.getPosition());
+		}
+	};
+
 	//the core's position changed: the engine's arrow is outdated right away, the score once a new one is overdue
 	const auto onPositionChanged = [&] {
 		showControlValues();
 		showEvaluation(doorman, board, evaluator);
+		updateScores();
 		legalMoves.count = 0;
 		++positionVersion;
 		updateGameStatus();
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
-		explanationPick = {};
-		doorman.clearExplanationPick();
-		updateExplanations();
+		updateInsights();
 		QTimer::singleShot(300, &doorman, [&, version = positionVersion] {
 			if (version == positionVersion && scoreVersion != version && window.getViewMode() == ViewMode::ANALYSIS) {
 				doorman.clearOverallEval();
@@ -492,12 +489,14 @@ int main(int argc, char* argv[]) {
 		doorman.playPremove(*premove);
 	};
 
-	//shows a whole game from the starting position: in a fresh tree, or following the moves already in the tree
+	//shows a whole game from rootPosition: in a fresh tree, or following the moves already in the tree
 	const auto showGame = [&](const std::vector<Move>& moves, bool freshTree) {
-		board = BoardState{};
-		board.setStartingPosition();
+		board.setPosition(rootPosition);
 		if (freshTree) {
+			lineSnapshot.reset();	//belongs to a node of the old tree
 			doorman.clearTree();
+			doorman.setTreeOrigin(rootPosition.fullmove_counter, rootPosition.side_to_move);
+			window.setSaveEnabled(fen::build(rootPosition) == fen::START);	//PGN files always start there
 			doorman.setPosition(board.getPosition());	//into the new root
 		} else {
 			doorman.setCurrentTreeNode(ROOT_NODE);
@@ -538,22 +537,32 @@ int main(int argc, char* argv[]) {
 	unsigned runningVersion = 0;	//the positionVersion the running search answers
 	std::vector<Move> searchedCandidates;	//analysis: the moves of the last search, empty for all
 
-	//the engine's own annotations: its arrow if the user wants it (not while a principle of the card is shown instead)
+	std::optional<PositionScores> comparedScores;	//the position the card compares with, if there is a move to compare
+	InsightSource comparedSource = InsightSource::PLAYED;
+
+	//the engine's own annotations: its arrow if the user wants it, or what the component under the mouse is about
 	const auto showEngineAnnotations = [&] {
 		doorman.clearEngineAnnotations();
-		if (engineArrowMove != 0 && window.isEngineArrowShown() && window.getViewMode() == ViewMode::ANALYSIS) {
+		if (window.getViewMode() != ViewMode::ANALYSIS) {
+			return;
+		}
+		bool showArrow = engineArrowMove != 0 && window.isEngineArrowShown();
+		if (insightHover.component != ComponentId::COUNT) {
+			//a change that hasn't happened yet: the evidence as it would be after the move, next to that move's arrow
+			const bool afterMove = insightHover.inChanges && comparedScores && comparedSource != InsightSource::PLAYED;
+			doorman.setEvidence(buildEvidence(afterMove ? *comparedScores : shownScores, insightHover.component));
+			showArrow = showArrow && afterMove && comparedSource == InsightSource::SUGGESTED;
+		}
+		if (showArrow) {
 			doorman.setEngineArrows({Arrow(engineArrowMove)});
 		}
 	};
 
 	const auto showEngineArrow = [&](Move move) {
-		const bool changed = engineArrowMove != move;
-		engineArrowMove = move;
-		if (move != 0 && window.isEngineArrowShown() && explanationPick.move == 0) {
-			doorman.setEngineArrows({Arrow(move)});
-		}
-		if (changed) {
-			updateExplanations();
+		if (engineArrowMove != move) {
+			engineArrowMove = move;
+			showEngineAnnotations();
+			updateInsights();
 		}
 	};
 
@@ -582,82 +591,95 @@ int main(int argc, char* argv[]) {
 		return candidates;
 	};
 
-	//analysis with the engine's arrow shown: the arrows the user drew (each once, up to three), otherwise the engine's move
-	//many changes can come at once (the target Elo slider switches a dozen principles), so it runs once they are through
-	MoveExplainer moveExplainer;
-	bool explanationsPending = false;
-	updateExplanations = [&] {
-		if (explanationsPending) {
+	//analysis: the card compares the shown position with the one before the last move, or with the one after the engine's
+	//move or after the arrow the user drew last. A new arrow takes over right away, otherwise it is what the user chose
+	//several changes can come at once, so it runs once they are through
+	Color insightSide = WHITE;	//the side at the bottom of the board
+	InsightSource chosenSource = InsightSource::PLAYED;
+	Move dismissedDrawnMove = 0;	//the user chose another move although this one is drawn
+	const auto getDrawnMove = [&] {
+		const std::vector<Move> candidates = getCandidates();
+		const std::vector<Arrow> arrows = doorman.getUserArrows();
+		Move drawn = 0;
+		for (auto arrow = arrows.rbegin(); arrow != arrows.rend() && drawn == 0; ++arrow) {
+			for (Move move : candidates) {
+				if (moveBits::getFromTo(move) != arrow->toMove()) continue;
+				if (drawn == 0 || (moveBits::isPromotion(move) && moveBits::getPromotionType(move) == QUEEN)) drawn = move;
+			}
+		}
+		return drawn;
+	};
+	bool insightsPending = false;
+	updateInsights = [&] {
+		if (insightsPending) {
 			return;
 		}
-		explanationsPending = true;
+		insightsPending = true;
 		QTimer::singleShot(0, &doorman, [&] {
-			explanationsPending = false;
-			if (window.getViewMode() != ViewMode::ANALYSIS || !window.isEngineArrowShown()) {
-				doorman.clearMoveExplanations();
+			insightsPending = false;
+			comparedScores.reset();
+			if (window.getViewMode() != ViewMode::ANALYSIS) {
 				return;
 			}
-			constexpr std::size_t MAX_DRAWN_EXPLAINED = 3;
-			MoveExplainer::Enabled enabled{};
-			for (const Principle& principle : doorman.getPrinciples()) {
-				const auto index = static_cast<std::size_t>(principle.id);
-				if (index < enabled.size()) {
-					enabled[index] = principle.enabled;
+
+			//the moves there are to choose from
+			std::vector<Move> line = doorman.getMovesToTreeNode(doorman.getCurrentTreeNode());
+			const Move playedMove = line.empty() ? 0 : line.back();
+			const Move suggestedMove = window.isEngineArrowShown() ? engineArrowMove : 0;
+			const Move drawnMove = getDrawnMove();
+			if (drawnMove == 0) {
+				dismissedDrawnMove = 0;
+			}
+			BoardState boardBefore;
+			std::vector<InsightComparison> comparisons;
+			if (playedMove != 0) {
+				line.pop_back();
+				replayMoves(boardBefore, rootPosition, line);
+				comparisons.push_back({InsightSource::PLAYED, MoveNotation::buildMoveString(playedMove, boardBefore.getPosition())});
+			}
+			if (suggestedMove != 0) {
+				comparisons.push_back({InsightSource::SUGGESTED, MoveNotation::buildMoveString(suggestedMove, board.getPosition())});
+			}
+			if (drawnMove != 0) {
+				comparisons.push_back({InsightSource::DRAWN, MoveNotation::buildMoveString(drawnMove, board.getPosition())});
+			}
+
+			if (!comparisons.empty()) {
+				const InsightSource wanted = drawnMove != 0 && drawnMove != dismissedDrawnMove ? InsightSource::DRAWN : chosenSource;
+				auto shown = std::find_if(comparisons.begin(), comparisons.end(),
+					[&](const InsightComparison& comparison) { return comparison.source == wanted; });
+				if (shown == comparisons.end()) {
+					shown = comparisons.begin();
+				}
+				shown->shown = true;
+				comparedSource = shown->source;
+				if (comparedSource == InsightSource::PLAYED) {
+					comparedScores = scorePosition(boardBefore.getPosition());
+				} else {
+					BoardState boardAfter = board;
+					boardAfter.makeMove(comparedSource == InsightSource::DRAWN ? drawnMove : suggestedMove);
+					comparedScores = scorePosition(boardAfter.getPosition());
 				}
 			}
 
-			std::vector<MoveExplanation> explanations;
-			std::vector<Move> drawn;
-			for (Move move : getCandidates()) {
-				if (std::none_of(drawn.begin(), drawn.end(), [move](Move other) { return moveBits::getFromTo(other) == moveBits::getFromTo(move); })) {
-					drawn.push_back(move);
-				}
-			}
-			if (drawn.size() > MAX_DRAWN_EXPLAINED) {
-				drawn.resize(MAX_DRAWN_EXPLAINED);
-			}
-			for (Move move : drawn) {
-				MoveExplanation explanation = moveExplainer.explain(board, move, enabled);
-				if (explanation.move != 0) {
-					explanations.push_back(std::move(explanation));
-				}
-			}
-			if (drawn.empty() && engineArrowMove != 0) {
-				MoveExplanation explanation = moveExplainer.explain(board, engineArrowMove, enabled);
-				if (explanation.move != 0) {
-					explanations.push_back(std::move(explanation));
-				}
-			}
-			doorman.setMoveExplanations(explanations);
-			//the picked principle row went away with the change: the board goes back to the engine's arrow
-			if (explanationPick.move != 0 && !hasExplanationRow(explanations, explanationPick)) {
-				explanationPick = {};
-				doorman.clearExplanationPick();
-				showEngineAnnotations();
-			}
+			PositionalInsights insights = buildInsights(shownScores, comparedScores ? &*comparedScores : nullptr,
+				comparedSource == InsightSource::PLAYED, insightSide);
+			insights.comparisons = std::move(comparisons);
+			doorman.setInsights(insights);
+			showEngineAnnotations();
 		});
 	};
 
-	//a principle row of the card was clicked: the board shows what the principle is about instead of the engine's arrow
-	QObject::connect(&doorman, &Doorman::explanationPicked, &doorman, [&](const ExplanationPick& pick) {
-		explanationPick = pick;
-		if (pick.move == 0) {
-			showEngineAnnotations();
-			return;
+	QObject::connect(&doorman, &Doorman::insightHovered, &doorman, [&](const InsightHover& hover) {
+		insightHover = hover;
+		showEngineAnnotations();
+	});
+	QObject::connect(&doorman, &Doorman::insightSourceChosen, &doorman, [&](InsightSource source) {
+		dismissedDrawnMove = source == InsightSource::DRAWN ? 0 : getDrawnMove();
+		if (source != InsightSource::DRAWN) {
+			chosenSource = source;
 		}
-		const MoveExplainer::Illustration illustration = moveExplainer.illustrate(board, pick.move, pick.id, pick.objection);
-		std::vector<Highlight> highlights;
-		for (Square square : illustration.squares) {
-			highlights.emplace_back(square);
-		}
-		std::vector<Arrow> arrows;
-		for (Move move : illustration.arrows) {
-			arrows.emplace_back(move);
-		}
-		doorman.clearEngineAnnotations();
-		doorman.setEngineHighlights(highlights);
-		doorman.setEngineArrows(arrows);
-		doorman.setEngineGhosts(illustration.ghosts, illustration.faded);
+		updateInsights();
 	});
 
 	const auto startSearch = [&](SearchPurpose purpose) {
@@ -814,7 +836,7 @@ int main(int argc, char* argv[]) {
 
 	//analysis: arrows drawn or deleted change which moves are searched
 	QObject::connect(&doorman, &Doorman::userAnnotationsChanged, &doorman, [&](const std::vector<Highlight>&, const std::vector<Arrow>&) {
-		updateExplanations();
+		updateInsights();
 		if (window.getViewMode() != ViewMode::ANALYSIS || getCandidates() == searchedCandidates) {
 			return;
 		}
@@ -823,15 +845,7 @@ int main(int argc, char* argv[]) {
 	});
 
 	QObject::connect(&window, &MainWindow::engineArrowShownChanged, &doorman, [&](bool) {
-		explanationPick = {};
-		doorman.clearExplanationPick();
-		showEngineAnnotations();
-		updateExplanations();
-	});
-
-	//only enabled principles explain moves
-	QObject::connect(&doorman, &Doorman::principleEnabledChanged, &doorman, [&](const std::string&, bool) {
-		updateExplanations();
+		updateInsights();
 	});
 
 	QObject::connect(&window, &MainWindow::analysisSearchLimitChanged, &doorman, [&](const EngineSearchLimit&) {
@@ -865,9 +879,8 @@ int main(int argc, char* argv[]) {
 	QObject::connect(&window, &MainWindow::viewModeChanged, &doorman, [&](ViewMode mode) {
 		doorman.clearEngineAnnotations();
 		engineArrowMove = 0;
-		explanationPick = {};
-		doorman.clearExplanationPick();
-		updateExplanations();
+		updateScores();
+		updateInsights();
 		updatePremoveSide();
 		updateControlTint();
 		showControlValues();
@@ -875,6 +888,9 @@ int main(int argc, char* argv[]) {
 			doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);	//a play search may still run
 		} else if (window.getPlayGameState() == PlayView::GameState::RUNNING
 			&& (!treeHoldsPlayGame || doorman.getMovesToTreeNode(doorman.getCurrentTreeNode()) != playGameMoves)) {
+			if (!treeHoldsPlayGame) {
+				rootPosition = startingPosition;
+			}
 			showGame(playGameMoves, !treeHoldsPlayGame);	//asks the engine itself if it is its turn
 			treeHoldsPlayGame = true;
 			doorman.setBoardInteractive(board.getPosition().side_to_move == window.getPlayUserColor()
@@ -893,7 +909,9 @@ int main(int argc, char* argv[]) {
 		treeHoldsPlayGame = true;
 		window.setCurrentGame({});
 		doorman.setBoardOrientation(userColor);
+		insightSide = userColor;
 		doorman.setPremoveSide(std::nullopt);	//drops a premove of the old game
+		rootPosition = startingPosition;
 		showGame({}, true);	//asks the engine right away when it plays white
 		doorman.setBoardInteractive(userColor == WHITE);
 		updatePremoveSide();
@@ -910,9 +928,22 @@ int main(int argc, char* argv[]) {
 		window.setViewMode(ViewMode::ANALYSIS);
 		replayingLine = false;
 		treeHoldsPlayGame = false;
+		rootPosition = startingPosition;
 		showGame(game.moves, true);
 		window.setCurrentGame(path);
 		doorman.setBoardInteractive(doorman.getGameStatus().result == GameResult::NONE);
+	});
+
+	//toolbar: a position from a FEN goes into the analysis, as the root of a fresh tree
+	QObject::connect(&window, &MainWindow::positionSetupRequested, &doorman, [&](const Position& position) {
+		replayingLine = true;	//no search for the view change, one for the new position below
+		window.setViewMode(ViewMode::ANALYSIS);
+		replayingLine = false;
+		treeHoldsPlayGame = false;
+		rootPosition = position;
+		doorman.clearUserAnnotations();	//drawn for the old position
+		showGame({}, true);
+		window.setCurrentGame({});
 	});
 
 	//analysis: the moves up to the shown position become a new saved game
@@ -932,7 +963,7 @@ int main(int argc, char* argv[]) {
 
 	//the user jumped to another move in the tree: bring the core to the same position
 	QObject::connect(&doorman, &Doorman::treeNodeSelected, &doorman, [&](NodeId id, const Position&) {
-		replayMoves(board, doorman.getMovesToTreeNode(id));
+		replayMoves(board, rootPosition, doorman.getMovesToTreeNode(id));
 		onPositionChanged();
 	});
 
@@ -941,7 +972,7 @@ int main(int argc, char* argv[]) {
 		replayingLine = true;
 		window.setViewMode(ViewMode::ANALYSIS);
 		doorman.setCurrentTreeNode(origin);
-		replayMoves(board, doorman.getMovesToTreeNode(origin));
+		replayMoves(board, rootPosition, doorman.getMovesToTreeNode(origin));
 		onPositionChanged();
 		for (Move move : moves) {
 			const Position position = board.getPosition();	//copy: the generator makes and unmakes moves on board
@@ -956,6 +987,8 @@ int main(int argc, char* argv[]) {
 	});
 
 	window.show();
+	updateScores();
+	updateInsights();
 	requestSearch();	//the analysis of the starting position
 	//first start, or the marker file next to the saved games is gone or was changed
 	if (!TutorialOverlay::isMarkerCurrent()) {

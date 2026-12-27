@@ -5,6 +5,7 @@
 
 #include <QCheckBox>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QScrollArea>
@@ -16,14 +17,16 @@
 #include "Doorman.hpp"
 #include "EvalCriteriaWidget.hpp"
 #include "EvalScoreWidget.hpp"
-#include "MoveExplanationWidget.hpp"
+#include "PositionalInsightsWidget.hpp"
 #include "SearchSettingsWidget.hpp"
 #include "SearchStatusLine.hpp"
 #include "KeyBindings.hpp"
 
 namespace {
 
-constexpr int SIDEBAR_WIDTH = 316;
+constexpr int MIN_SIDEBAR_WIDTH = 316;
+constexpr int MAX_SIDEBAR_WIDTH = 660;
+constexpr int TWO_COLUMNS_WIDTH = 560;	//from here on the parts are arranged in two columns
 constexpr int GAP_TO_BOARD = 12;
 constexpr int SLIDE_DURATION = 240;
 const char* const SHOWN_KEY = "layout/analysisSidebarShown";
@@ -42,14 +45,16 @@ int sliderToControlDepth(int position) {
 } // !namespace
 
 AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWidget* parent)
-	: QWidget(parent) {
+	: QWidget(parent)
+	, fullWidth(MIN_SIDEBAR_WIDTH) {
 	setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
 
 	auto* column = new QWidget;
 	column->setAutoFillBackground(false);
-	auto* layout = new QVBoxLayout(column);
-	layout->setContentsMargins(GAP_TO_BOARD, 0, 0, 0);
-	layout->setSpacing(10);
+	grid = new QGridLayout(column);
+	grid->setContentsMargins(GAP_TO_BOARD, 0, 0, 0);
+	grid->setHorizontalSpacing(16);
+	grid->setVerticalSpacing(10);
 	//the sidebar's settings come in two groups under a small header each: what the GUI shows (display) and how the
 	//engine searches (engine), so it's clear which sliders cost thinking time and which only change the picture
 	const auto addSectionHeader = [](QVBoxLayout* sectionLayout, QWidget* section, const QString& title) {
@@ -180,19 +185,11 @@ AnalysisSidebar::AnalysisSidebar(Doorman& doorman, KeyBindings& keyBindings, QWi
 	engineLayout->addSpacing(4);
 	engineLayout->addWidget(searchStatus);
 
-	//the score first, then why, the display and engine settings, and at the bottom why the arrow's move:
-	//it changes size while the engine searches, down there it doesn't push anything else around
+	//the score first, then why, what the position is about, and the display and engine settings
 	scoreCard = new EvalScoreWidget(doorman, column);
-	layout->addWidget(scoreCard);
 	criteriaCard = new EvalCriteriaWidget(doorman, column);
-	layout->addWidget(criteriaCard);
-	layout->addSpacing(4);
-	layout->addWidget(displaySettings);
-	layout->addSpacing(6);
-	layout->addWidget(engineSettings);
-	explanationCard = new MoveExplanationWidget(doorman, column);
-	layout->addWidget(explanationCard);
-	layout->addStretch(1);
+	insightsCard = new PositionalInsightsWidget(doorman, column);
+	arrangeParts();
 
 	content = new QScrollArea(this);
 	content->setFrameShape(QFrame::NoFrame);
@@ -272,14 +269,49 @@ void AnalysisSidebar::setSearchStatusShown(bool shown) {
 
 void AnalysisSidebar::resizeEvent(QResizeEvent* event) {
 	QWidget::resizeEvent(event);
-	content->setGeometry(width() - SIDEBAR_WIDTH, 0, SIDEBAR_WIDTH, height());	//anchored right: slides out over the window edge
+	content->setGeometry(width() - fullWidth, 0, fullWidth, height());	//anchored right: slides out over the window edge
 }
 
 void AnalysisSidebar::applyProgress() {
-	const int visibleWidth = static_cast<int>(std::lround(SIDEBAR_WIDTH * progress));
+	const int visibleWidth = static_cast<int>(std::lround(fullWidth * progress));
 	setFixedWidth(visibleWidth);
 	setVisible(visibleWidth > 0);
-	content->setGeometry(visibleWidth - SIDEBAR_WIDTH, 0, SIDEBAR_WIDTH, height());
+	content->setGeometry(visibleWidth - fullWidth, 0, fullWidth, height());
+}
+
+void AnalysisSidebar::setRoom(int width) {
+	const int newWidth = std::clamp(width, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+	if (newWidth == fullWidth) {
+		return;
+	}
+	const bool rearrange = (newWidth >= TWO_COLUMNS_WIDTH) != (fullWidth >= TWO_COLUMNS_WIDTH);
+	fullWidth = newWidth;
+	if (rearrange) {
+		arrangeParts();
+	}
+	applyProgress();
+}
+
+void AnalysisSidebar::arrangeParts() {
+	for (QWidget* part : {scoreCard, criteriaCard, insightsCard, displaySettings, engineSettings}) {
+		grid->removeWidget(part);
+	}
+	const bool wide = fullWidth >= TWO_COLUMNS_WIDTH;
+	if (wide) {
+		grid->addWidget(scoreCard, 0, 0, Qt::AlignTop);
+		grid->addWidget(criteriaCard, 0, 1);
+		grid->addWidget(insightsCard, 1, 0, 1, 2);
+		grid->addWidget(displaySettings, 2, 0, Qt::AlignTop);
+		grid->addWidget(engineSettings, 2, 1, Qt::AlignTop);
+	} else {
+		int row = 0;
+		for (QWidget* part : {scoreCard, criteriaCard, insightsCard, displaySettings, engineSettings}) {
+			grid->addWidget(part, row++, 0);
+		}
+	}
+	grid->setColumnStretch(0, 1);
+	grid->setColumnStretch(1, wide ? 1 : 0);
+	grid->setRowStretch(5, 1);	//everything at the top
 }
 
 QWidget* AnalysisSidebar::getScoreCard() const {
@@ -298,8 +330,8 @@ QWidget* AnalysisSidebar::getEngineSettings() const {
 	return engineSettings;
 }
 
-QWidget* AnalysisSidebar::getExplanationCard() const {
-	return explanationCard;
+QWidget* AnalysisSidebar::getInsightsCard() const {
+	return insightsCard;
 }
 
 void AnalysisSidebar::scrollTo(QWidget* part) {

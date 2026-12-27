@@ -1,5 +1,7 @@
 #include "MainWindow.hpp"
 
+#include <optional>
+
 #include <QAction>
 #include <QEvent>
 #include <QGraphicsOpacityEffect>
@@ -12,6 +14,7 @@
 #include "AnalysisSidebar.hpp"
 #include "BoardWidget.hpp"
 #include "Doorman.hpp"
+#include "FenDialog.hpp"
 #include "FlightSchoolDialog.hpp"
 #include "GameLibrary.hpp"
 #include "GameListSidebar.hpp"
@@ -46,6 +49,18 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	toolBar->insertWidget(firstAction, modeSwitch);
 	toolBar->insertSeparator(firstAction);
 
+	toolBar->addSeparator();
+	fenButton = new QToolButton(toolBar);
+	fenButton->setText(QString::fromUtf8("Set up FEN…"));
+	fenButton->setToolTip(tr("Analyse a position given in FEN notation"));
+	fenButton->setFocusPolicy(Qt::NoFocus);
+	toolBar->addWidget(fenButton);
+	connect(fenButton, &QToolButton::clicked, this, [this] {
+		if (const std::optional<Position> position = FenDialog::askForPosition(this)) {
+			emit positionSetupRequested(*position);
+		}
+	});
+
 	//tutorial, at the far right
 	auto* toolBarSpacer = new QWidget(toolBar);
 	toolBarSpacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -76,6 +91,8 @@ MainWindow::MainWindow(Doorman& doorman, QWidget* parent)
 	sidebar = new AnalysisSidebar(doorman, *keyBindings, analysisView);
 	analysisLayout->addWidget(sidebar);
 	views->addWidget(analysisView);
+	analysisView->installEventFilter(this);	//both decide how much room is left next to the board
+	gameList->installEventFilter(this);
 
 	//play: the same board, it moves over when the view changes
 	playView = new PlayView(doorman, *keyBindings, views);
@@ -204,6 +221,10 @@ GameLibrary& MainWindow::getGameLibrary() const {
 	return *gameLibrary;
 }
 
+void MainWindow::setSaveEnabled(bool enabled) {
+	gameList->setSaveEnabled(enabled);
+}
+
 void MainWindow::setCurrentGame(const QString& path) {
 	gameList->setCurrentGame(path);
 }
@@ -294,6 +315,24 @@ void MainWindow::changeEvent(QEvent* event) {
 	}
 }
 
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+	const QEvent::Type type = event->type();
+	if ((watched == analysisView || watched == gameList) && (type == QEvent::Resize || type == QEvent::Show || type == QEvent::Hide)) {
+		updateSidebarRoom();
+	}
+	return QMainWindow::eventFilter(watched, event);
+}
+
+void MainWindow::updateSidebarRoom() {
+	if (sidebar == nullptr || viewMode != ViewMode::ANALYSIS) {
+		return;
+	}
+	const QMargins margins = analysisLayout->contentsMargins();
+	const int height = analysisView->height() - margins.top() - margins.bottom();
+	const int width = analysisView->width() - margins.left() - margins.right() - (gameList->isHidden() ? 0 : gameList->width());
+	sidebar->setRoom(width - BoardWidget::getWidthForHeight(height));
+}
+
 void MainWindow::updateKeyScope() {
 	if (tutorial != nullptr && tutorial->isRunning()) {	//no key does anything behind the tutorial
 		for (std::size_t index = 0; index < KEY_ACTION_COUNT; ++index) {
@@ -356,7 +395,7 @@ QWidget* MainWindow::getTutorialTarget(TutorialTarget target) const {
 		case TutorialTarget::CRITERIA_CARD: return sidebar->getCriteriaCard();
 		case TutorialTarget::DISPLAY_SETTINGS: return sidebar->getDisplaySettings();
 		case TutorialTarget::ANALYSIS_ENGINE: return sidebar->getEngineSettings();
-		case TutorialTarget::EXPLANATION_CARD: return sidebar->getExplanationCard();
+		case TutorialTarget::INSIGHTS_CARD: return sidebar->getInsightsCard();
 		case TutorialTarget::PRINCIPLE_DRAWER: return principleDrawer;
 		case TutorialTarget::TUTORIAL_BUTTON: return tutorialButton;
 		default: return nullptr;
@@ -370,7 +409,7 @@ void MainWindow::enterTutorialLesson(const TutorialLesson& lesson) {
 	const TutorialTarget target = lesson.target;
 	const bool sidebarPart = target == TutorialTarget::SCORE_CARD || target == TutorialTarget::CRITERIA_CARD
 		|| target == TutorialTarget::DISPLAY_SETTINGS || target == TutorialTarget::ANALYSIS_ENGINE
-		|| target == TutorialTarget::EXPLANATION_CARD;
+		|| target == TutorialTarget::INSIGHTS_CARD;
 	sidebar->setShown(sidebarBeforeTutorial || target == TutorialTarget::EVAL_SIDEBAR || sidebarPart);
 	if (sidebarPart) {
 		sidebar->scrollTo(getTutorialTarget(target));

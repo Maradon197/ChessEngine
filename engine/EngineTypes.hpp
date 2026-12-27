@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string_view>
 #include <optional>
+#include <vector>
 
 #include "DataTypes.hpp"
 
@@ -50,7 +51,6 @@ constexpr PrincipleFocusFlags operator|(PrincipleFocus a, PrincipleFocus b) { re
 //		final output vector!
 enum class PrincipleId {
 	//Development
-	THIS_RETURNS_ZERO_POINT_FIVE,
 	DEVELOP_KNIGHTS_BEFORE_BISHOPS,
 	DONT_MOVE_SAME_PIECE_TWICE,
 	NO_EARLY_QUEEN_MOVES,
@@ -206,6 +206,7 @@ enum class ComponentId {
 //MISC
 
 	RELATIVE_LEAD,
+	QUEEN_ON_BOARD,
 
 	COUNT
 };
@@ -224,11 +225,79 @@ struct EvalContext {
 	const Position& pos;
 };
 
-
-//@return: float[-1,+1] in the perspective of the side to move
-using PrincipleEvalFunction = float (*)(const EvalContext&);
 using EvalValue = float;
 
+
+//vector with one entry per value of an enum (E needs COUNT), accessed by that enum: results[ComponentId::PINS]
+template <typename E, typename T>
+class EnumVector {
+private:
+	std::vector<T> values = std::vector<T>(static_cast<std::size_t>(E::COUNT));
+public:
+	T& operator[](E id) { return values[static_cast<std::size_t>(id)]; }
+	const T& operator[](E id) const { return values[static_cast<std::size_t>(id)]; }
+};
+
+
+//COMPONENTS
+
+struct EvidenceBitboards {
+	Bitboard ownSquares = 0;
+	Bitboard enemySquares = 0;
+	MoveList ownMoves{};
+	MoveList enemyMoves{};
+};
+
+constexpr std::size_t MAX_RAW_VALUES = 8;
+struct RawValues {
+	std::size_t count = 0;	//used slots per side
+	std::array<int, MAX_RAW_VALUES> own{};
+	std::array<int, MAX_RAW_VALUES> enemy{};
+};
+
+using ComponentEvalFunction = float (*)(const EvalContext&);
+using ComponentEvidenceFunction = EvidenceBitboards (*)(const EvalContext&);
+using ComponentRawFunction = RawValues (*)(const EvalContext&);
+
+struct ComponentResult {
+	float score = 0.0f;
+	std::optional<EvidenceBitboards> evidence;	//empty if only the scores were calculated
+};
+
+using ComponentResults = EnumVector<ComponentId, ComponentResult>;
+
+struct ComponentInfo {
+	ComponentId id = ComponentId::COUNT;
+
+	ComponentEvalFunction calculateScore = nullptr;
+	ComponentEvidenceFunction gatherEvidence = nullptr;
+	ComponentRawFunction gatherRawValues = nullptr;
+
+	Bitboard scope = 0;	//idea: if nothing inside the scope changed (~ pos.totalOccupancy & scope), dont re-calc!
+
+	bool isSigned = true;	//false: describes the position, same value for both sides -> must not be part of a principle's sum
+};
+
+
+//PRINCIPLES
+
+struct ComponentWeight {
+	ComponentId id = ComponentId::COUNT;
+	float weight = 0.0f;
+};
+
+struct PrincipleEvidence {
+	ComponentId component = ComponentId::COUNT;	//who found it, e.g. for one color per component
+	EvidenceBitboards bitboards;
+};
+
+struct PrincipleResult {
+	float score = 0.0f;	//[-100, 100] in the perspective of the side to move
+	std::vector<PrincipleEvidence> evidence;	//one entry per component, empty if only the scores were calculated
+};
+
+using PrincipleResults = EnumVector<PrincipleId, PrincipleResult>;
+using PrincipleEvalFunction = PrincipleResult (*)(const ComponentResults&);
 
 //TODO: use std::optional for this
 struct PrincipleInfo {
@@ -240,32 +309,7 @@ struct PrincipleInfo {
 	std::string_view explanation;	//optional
 	GamePartFlags gamePart;			//empty = unset
 	PrincipleFocusFlags focus;		//empty = unset
-	PrincipleEvalFunction calculateScore = nullptr;
-};
-
-
-struct EvidenceBitboards {
-	Bitboard ownSquares = 0;
-	Bitboard enemySquares = 0;
-	MoveList ownMoves{};
-	MoveList enemyMoves{};
-};
-
-using ComponentEvalFunction = float (*)(const EvalContext&);
-using ComponentEvidenceFunction = EvidenceBitboards (*)(const EvalContext&);
-
-struct ComponentResult {
-	float score;
-	std::optional<EvidenceBitboards> evidence;
-};
-
-struct ComponentInfo {
-	ComponentId id = ComponentId::COUNT;
-
-	ComponentEvalFunction calculateScore = nullptr;
-	ComponentEvidenceFunction gatherEvidence = nullptr;
-
-	Bitboard scope = 0;	//idea: if nothing inside the scope changed (~ pos.totalOccupancy & scope), dont re-calc!
+	PrincipleEvalFunction evaluate = nullptr;
 };
 
 #endif //!INCLUDED__CHESS_ENGINE__ENGINE_TYPES_HPP

@@ -113,13 +113,15 @@ std::vector<TutorialLesson> buildTutorialLessons() {
 			.target = TutorialTarget::ANALYSIS_ENGINE,
 		},
 
-		//"Why this move": principles for and against the arrow's move
+		//"Positional insights": the strongest components for and against, and what a move changes
 		{
 			.text = QObject::tr(
-				"### Why this move {wip}\n"
-				"Details on this move. The principles are being rewritten from the ground up, so this card is quiet for now."),
+				"### Positional insights\n"
+				"What helps and hurts you most right now, and what the last move or an arrow you draw **changes**.\n"
+				"\n"
+				"Hover over one to see on the board what it is about."),
 			.view = ViewMode::ANALYSIS,
-			.target = TutorialTarget::EXPLANATION_CARD,
+			.target = TutorialTarget::INSIGHTS_CARD,
 		},
 
 		//M for the move tree: it takes over the mouse when open, so this one is text only
