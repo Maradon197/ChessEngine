@@ -123,7 +123,6 @@ namespace {
 
 //TODO: Refactor components and principles with screenshots from example games, so they make more sense.
 
-//TODO: Replace with NN
 //@return: pawns (1.0 = one pawn) from the side to move's perspective
 EvalValue Evaluator::overallScore(const Position& pos) {
 	const Color us = pos.side_to_move;
