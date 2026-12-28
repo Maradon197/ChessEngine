@@ -12,7 +12,7 @@
 
 
 namespace {
-	//c's officers that attack at least one square next to the enemy king
+	//attackers to squares the king could theoretically move to
 	Bitboard harassers(const Position& pos, Color c) {
 		const Bitboard ring = ch::kingRing(pos, !c);
 		Bitboard result = 0;
@@ -24,7 +24,7 @@ namespace {
 		return result;
 	}
 
-	//squares next to the enemy king that at least minAttackers of c's pieces and pawns (no king) attack
+	//undefended harasser squares
 	Bitboard attackedRing(const Position& pos, Color c, int minAttackers) {
 		Bitboard result = 0;
 		Bitboard ring = ch::kingRing(pos, !c);
@@ -35,14 +35,7 @@ namespace {
 		return result;
 	}
 
-	//all of c's pieces and pawns (no king) that attack one of the given squares
-	Bitboard attackersToAny(const Position& pos, Color c, Bitboard squares) {
-		Bitboard result = 0;
-		while (squares) result |= attackersToSquare(BB::popLSB(squares), c, pos);
-		return result & ~pos.pieces[c][KING];
-	}
-
-	//squares next to c's king that are attacked, but also covered by a piece or pawn of c
+	//defended harasser squares
 	Bitboard defendedRing(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard attacked = attackedRing(pos, !c, 1);
@@ -53,7 +46,14 @@ namespace {
 		return result;
 	}
 
-	//c's officers that are at most 4 king moves away from the enemy king
+	//piece attacks to a square
+	Bitboard attackersToAny(const Position& pos, Color c, Bitboard squares) {
+		Bitboard result = 0;
+		while (squares) result |= attackersToSquare(BB::popLSB(squares), c, pos);
+		return result & ~pos.pieces[c][KING];
+	}
+
+	//heuristic: close = 4 king moves
 	Bitboard closeAttackers(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard pieces = ch::officers(pos, c);
@@ -64,7 +64,7 @@ namespace {
 		return result;
 	}
 
-	//c's pawns that crossed onto the 4th rank or further on the files of an enemy king that left the center
+	//heuristic: storm = over 4th rank on king's files (if the king is on the edge)
 	Bitboard stormPawns(const Position& pos, Color c) {
 		const bool king_in_center = pos.pieces[!c][KING] & (BB::fileBB(3) | BB::fileBB(4));
 		if (king_in_center) return 0;
@@ -72,7 +72,6 @@ namespace {
 		return pos.pieces[c][PAWN] & ch::kingFiles(pos, !c) & advanced;
 	}
 
-	//own pawns 1 (directly) or 2 ranks in front of the king, on his and the neighbour files
 	Bitboard shieldPawns(const Position& pos, Color c, bool directly) {
 		const Bitboard king = pos.pieces[c][KING];
 		Bitboard front = BB::forward(c, king | BB::sideways(king));
@@ -80,14 +79,13 @@ namespace {
 		return pos.pieces[c][PAWN] & front;
 	}
 
-	//files at c's king without c pawns, enemyPawns: with (semi-open) or without (open) enemy pawns on them
 	Bitboard weakKingFiles(const Position& pos, Color c, bool enemyPawns) {
 		const Bitboard own_pawn_files = BB::fileFill(pos.pieces[c][PAWN]);
 		const Bitboard enemy_pawn_files = BB::fileFill(pos.pieces[!c][PAWN]);
 		return ch::kingFiles(pos, c) & ~own_pawn_files & (enemyPawns ? enemy_pawn_files : ~enemy_pawn_files);
 	}
 
-	//empty, unattacked squares in front of a king on his back rank while the enemy has rooks or queens
+	//empty squares, if queens or rooks are on the board
 	Bitboard luft(const Position& pos, Color c) {
 		const Bitboard king = pos.pieces[c][KING];
 		if (!(king & ch::relative(c, BB::rankBB(0)))) return 0;
@@ -111,7 +109,6 @@ namespace {
 		return c == WHITE ? WHITE_LEFT_ROOK_HOME_SQUARE : BLACK_LEFT_ROOK_HOME_SQUARE;
 	}
 
-	//right is there, nothing in between and the king doesn't start, pass or land in check
 	bool canCastleNow(const Position& pos, Color c, CastlingInfo wing) {
 		const Square king = ch::kingSquare(pos, c);
 		if (!hasCastlingRight(pos, c, wing)) return false;
@@ -122,7 +119,7 @@ namespace {
 			&& !isSquareAttacked(static_cast<Square>(king + 2 * step), !c, pos);
 	}
 
-	//pawns of both colors within 3 king moves of c's king
+	//heuristic: close = 3 king moves
 	Bitboard pawnsNearKing(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard pawns = pos.pieces[WHITE][PAWN] | pos.pieces[BLACK][PAWN];
@@ -133,7 +130,7 @@ namespace {
 		return result;
 	}
 
-	//if c's king stands on one of them, this passed pawn promotes by force in a pure pawn ending
+	//squares where a passed pawn can promote by force
 	Bitboard keySquares(Color c, Square pawn) {
 		const Bitboard bb = BB::oneSquareBB(pawn);
 		const Bitboard last_ranks = ch::relative(c, BB::rankBB(6) | BB::rankBB(7));
@@ -147,7 +144,6 @@ namespace {
 		return result;
 	}
 
-	//c's passed pawns that have c's king on one of their key squares
 	Bitboard pawnsWithKeySquareTaken(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard passed = ch::passedPawns(pos, c);
@@ -158,14 +154,11 @@ namespace {
 		return result;
 	}
 
-	//0 on the d/e-file or 4th/5th rank, 3 on the edge
 	int centerFileDistance(Square sq) { return BB::getFile(sq) < 4 ? 3 - BB::getFile(sq) : BB::getFile(sq) - 4; }
 	int centerRankDistance(Square sq) { return BB::getRank(sq) < 4 ? 3 - BB::getRank(sq) : BB::getRank(sq) - 4; }
 
-	//0 on the center squares, 6 in the corners
 	int centerDistance(Square sq) { return centerFileDistance(sq) + centerRankDistance(sq); }
 
-	//of these complete files: the king's own file, his neighbour files
 	std::array<int, 2> countKingFiles(const Position& pos, Color c, Bitboard files) {
 		const Bitboard king_file = BB::fileFill(pos.pieces[c][KING]);
 		return { BB::popCount(files & king_file & BB::rankBB(0)), BB::popCount(files & ~king_file & BB::rankBB(0)) };
@@ -324,7 +317,7 @@ namespace components {
 					result |= ctx.pos.pieces[c][KING] | BB::oneSquareBB(castlingRook(c, wing));
 			return result;
 		});
-		ch::addMoves(result, ctx.pos, [&](Color c, Square from, Square to) {
+		ch::addPseudoLegalEvidence(result, ctx.pos, [&](Color c, Square from, Square to) {
 			if (from != ch::kingSquare(ctx.pos, c)) return false;
 			return (to == from + 2 && canCastleNow(ctx.pos, c, SHORT_CASTLE))
 				|| (to == from - 2 && canCastleNow(ctx.pos, c, LONG_CASTLE));

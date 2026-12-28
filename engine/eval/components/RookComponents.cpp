@@ -11,7 +11,6 @@
 
 
 namespace {
-	//rooks that see another own rook on the same rank
 	Bitboard connectedRooks(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard rooks = pos.pieces[c][ROOK];
@@ -22,13 +21,12 @@ namespace {
 		return result;
 	}
 
-	//c's rooks on files without c pawns, enemyPawns: with (semi-open) or without (open) enemy pawns
 	Bitboard rooksOnFreeFiles(const Position& pos, Color c, bool enemyPawns) {
 		const Bitboard enemy_pawn_files = BB::fileFill(pos.pieces[!c][PAWN]);
 		return pos.pieces[c][ROOK] & ~BB::fileFill(pos.pieces[c][PAWN]) & (enemyPawns ? enemy_pawn_files : ~enemy_pawn_files);
 	}
 
-	//only counts if there is something to do on the 7th: pawns to eat or a king to cut off on the 8th
+	//only counts if there is pawns to eat or a king to cut off on the 8th
 	Bitboard rooksOnSeventh(const Position& pos, Color c) {
 		const Bitboard seventh = ch::relative(c, BB::rankBB(6));
 		const Bitboard eighth = ch::relative(c, BB::rankBB(7));

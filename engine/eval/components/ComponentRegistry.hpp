@@ -12,12 +12,13 @@
 
 ComponentResults evaluateAllScores(const EvalContext& ctx);
 ComponentResults evaluateAllScoresWithEvidence(const EvalContext& ctx);
-//all raw values in one row, in the order of ComponentId: own values, then enemy values (unsigned components only once)
 std::vector<int> collectRawValues(const EvalContext& ctx);
 
+//TODO: find a proper way to scope principles by function
+//(this requires a way to compute scopes faster than ~3ns per raw component tho)
 inline constexpr std::array COMPONENTS = {
     //Order must match ComponentId in EngineTypes.hpp
-    //KING
+//KING
 
     //King safety
     ComponentInfo {
@@ -25,7 +26,7 @@ inline constexpr std::array COMPONENTS = {
         .calculateScore = components::kingHarassersScore,
         .gatherEvidence = components::kingHarassersEvidence,
         .gatherRawValues = components::kingHarassersRaw,
-        .scope = ~Bitboard{0} //TODO: find a proper way to scope principles by function
+        .scope = ~Bitboard{0} 
     },
     ComponentInfo {
         .id = ComponentId::KING_CENTRALITY,
@@ -123,7 +124,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //DEVELOPMENT
+//DEVELOPMENT
 
     ComponentInfo {
         .id = ComponentId::KNIGHTS_DEVELOPED,
@@ -154,7 +155,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //INITIATIVE
+//INITIATIVE
 
     ComponentInfo {
         .id = ComponentId::THREATS_MVV_LVA,
@@ -178,7 +179,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //SPACE
+//SPACE
 
     ComponentInfo {
         .id = ComponentId::CENTER_CONTROL,
@@ -203,7 +204,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //PAWNS
+//PAWNS
 
     //Pawn structure
     ComponentInfo {
@@ -321,7 +322,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //KNIGHTS
+//KNIGHTS
 
     ComponentInfo {
         .id = ComponentId::KNIGHTS_ON_OUTPOSTS,
@@ -377,7 +378,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //ROOKS
+//ROOKS
 
     ComponentInfo {
         .id = ComponentId::CONNECTED_ROOKS,
@@ -422,7 +423,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //GEOMETRY
+//GEOMETRY
 
     ComponentInfo {
         .id = ComponentId::BLOCKADE_SQUARES,
@@ -460,7 +461,7 @@ inline constexpr std::array COMPONENTS = {
         .scope = ~Bitboard{0}
     },
 
-    //MISC
+//MISC
 
     ComponentInfo {
         .id = ComponentId::RELATIVE_LEAD,

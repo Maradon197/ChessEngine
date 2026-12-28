@@ -11,13 +11,11 @@
 
 
 namespace {
-	//bishops on b2 / g2 with the b3 / g3 pawn in front
 	Bitboard fianchettoedBishops(const Position& pos, Color c) {
 		const Bitboard squares = ch::relative(c, BB::oneSquareBB(ch::B2) | BB::oneSquareBB(ch::G2));
 		return pos.pieces[c][BISHOP] & squares & BB::forward(!c, pos.pieces[c][PAWN]);
 	}
 
-	//own pawns on the same square color as this bishop
 	Bitboard pawnsOnBishopColor(const Position& pos, Color c, Square bishop) {
 		const bool is_light = BB::LIGHT_SQUARES & BB::oneSquareBB(bishop);
 		return pos.pieces[c][PAWN] & (is_light ? BB::LIGHT_SQUARES : ~BB::LIGHT_SQUARES);
@@ -28,7 +26,6 @@ namespace {
 		return (bishops & BB::LIGHT_SQUARES) && (bishops & ~BB::LIGHT_SQUARES);
 	}
 
-	//both sides have exactly one bishop and they never meet
 	bool areBishopsOpposite(const Position& pos) {
 		const Bitboard white = pos.pieces[WHITE][BISHOP], black = pos.pieces[BLACK][BISHOP];
 		return BB::popCount(white) == 1 && BB::popCount(black) == 1

@@ -11,8 +11,7 @@
 
 
 namespace {
-	//Calls f(attacker, victim, gain) for every enemy piece or pawn whose cheapest c officer attacking it
-	//would win at least a pawn's worth: victim, minus the attacker if the victim is defended
+	//calls f if a capture wins a cheap kinda MVV-LVA (-> diff >= 1 pawn)
 	template <typename F>
 	void forEachThreat(const Position& pos, Color c, F&& f) {
 		Bitboard victims = pos.color_occupancy[!c] & ~pos.pieces[!c][KING];
@@ -31,12 +30,11 @@ namespace {
 		}
 	}
 
-	//enemy officers attacked by a c pawn
 	Bitboard harassedByPawns(const Position& pos, Color c) {
 		return ch::officers(pos, !c) & getAllPawnAttacks(c, pos.pieces[c][PAWN]);
 	}
 
-	//Calls f(from, to) for every direct check a c officer could give without simply being taken
+	//calls f for every safe check from c
 	template <typename F>
 	void forEachSafeCheck(const Position& pos, Color c, F&& f) {
 		const Square king = ch::kingSquare(pos, !c);
@@ -81,7 +79,7 @@ namespace components {
 			});
 			return result;
 		});
-		ch::addMoves(result, ctx.pos, [&](Color c, Square from, Square to) {
+		ch::addPseudoLegalEvidence(result, ctx.pos, [&](Color c, Square from, Square to) {
 			bool is_threat = false;
 			forEachThreat(ctx.pos, c, [&](Square attacker, Square victim, int) {
 				is_threat |= from == attacker && to == victim;
@@ -117,7 +115,7 @@ namespace components {
 			const Bitboard harassed = harassedByPawns(ctx.pos, c);
 			return harassed | (getAllPawnAttacks(!c, harassed) & ctx.pos.pieces[c][PAWN]);
 		});
-		ch::addMoves(result, ctx.pos, [&](Color c, Square from, Square to) {
+		ch::addPseudoLegalEvidence(result, ctx.pos, [&](Color c, Square from, Square to) {
 			return (ctx.pos.pieces[c][PAWN] & BB::oneSquareBB(from)) && (harassedByPawns(ctx.pos, c) & BB::oneSquareBB(to));
 		});
 		return result;
@@ -148,7 +146,7 @@ namespace components {
 			});
 			return result;
 		});
-		ch::addMoves(result, ctx.pos, [&](Color c, Square from, Square to) {
+		ch::addPseudoLegalEvidence(result, ctx.pos, [&](Color c, Square from, Square to) {
 			bool is_check = false;
 			forEachSafeCheck(ctx.pos, c, [&](Square check_from, Square check_to) {
 				is_check |= from == check_from && to == check_to;

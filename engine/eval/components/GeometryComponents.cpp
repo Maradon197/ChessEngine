@@ -11,7 +11,7 @@
 
 
 namespace {
-	//c's officers and king directly in front of an enemy passed pawn that no pawn kicks out within one move
+	//c's non-kickable pieces on squares in front of passed pawns
 	Bitboard blockaders(const Position& pos, Color c) {
 		const Bitboard enemy_pawns = pos.pieces[!c][PAWN];
 		const Bitboard pushed = BB::forward(!c, enemy_pawns) & ~pos.total_occupancy;
@@ -23,7 +23,7 @@ namespace {
 	constexpr Bitboard A1_H8 = BB::oneSquareBB(ch::A1) | BB::getDiagonalMask(ch::A1);
 	constexpr Bitboard H1_A8 = BB::oneSquareBB(ch::H1) | BB::getDiagonalMask(ch::H1);
 
-	//c's bishops and queens on a long diagonal that see (or stand on) both center squares of it
+	//c's bishops and queens on a long diagonal that cover at least both central squares
 	Bitboard longDiagonalPieces(const Position& pos, Color c) {
 		Bitboard result = 0;
 		for (const Bitboard diagonal : { A1_H8, H1_A8 }) {
@@ -37,8 +37,7 @@ namespace {
 		return result;
 	}
 
-	//Calls f(a, b) once for every two c pieces that see each other on a file (R, Q) or diagonal (B, Q)
-	//if one of them reaches the 6th rank or further along that line
+	//calls f for every battery that could reach beyond 6th file 
 	template <typename F>
 	void forEachBattery(const Position& pos, Color c, F&& f) {
 		const Bitboard deep = ch::relative(c, BB::rankBB(5) | BB::rankBB(6) | BB::rankBB(7));
@@ -46,7 +45,7 @@ namespace {
 		const Bitboard diagonal_pieces = pos.pieces[c][BISHOP] | pos.pieces[c][QUEEN];
 
 		Bitboard pieces = file_pieces | diagonal_pieces;
-		while (pieces) {	//popped pieces are gone, so every pair comes up once
+		while (pieces) {
 			const Square a = BB::popLSB(pieces);
 			const Bitboard a_bb = BB::oneSquareBB(a);
 			const Bitboard a_attacks = ch::attacksFrom(pos, c, a);

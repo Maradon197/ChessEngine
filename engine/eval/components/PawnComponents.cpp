@@ -12,19 +12,16 @@
 
 
 namespace {
-	//all pawns that share a file with another own pawn
 	Bitboard doubledPawns(const Position& pos, Color c) {
 		const Bitboard pawns = pos.pieces[c][PAWN];
 		return pawns & (BB::frontSpan(c, pawns) | BB::rearSpan(c, pawns));
 	}
 
-	//groups of neighbouring files with own pawns
 	int countPawnIslands(const Position& pos, Color c) {
 		const Bitboard files = BB::fileFill(pos.pieces[c][PAWN]) & BB::rankBB(0);
-		return BB::popCount(files & ~BB::east(files));	//every island has exactly one leftmost file
+		return BB::popCount(files & ~BB::east(files));	//every island has exactly one left-most file
 	}
 
-	//c4 + d4 or further up the board, side by side
 	Bitboard cAndDPhalanx(const Position& pos, Color c) {
 		const Bitboard pawns = pos.pieces[c][PAWN] & ~ch::relative(c, BB::rankBB(0) | BB::rankBB(1) | BB::rankBB(2));
 		const Bitboard d_pawns = pawns & BB::fileBB(3) & BB::east(pawns & BB::fileBB(2));
@@ -35,7 +32,7 @@ namespace {
 		return ch::isolatedPawns(pos, c) | ch::backwardPawns(pos, c);
 	}
 
-	//Calls f(from, to) for every push to an empty, defended square that attacks an enemy pawn from there
+	//calls f for every defended pawn push into a pawn attack
 	template <typename F>
 	void forEachPawnBreak(const Position& pos, Color c, F&& f) {
 		const Bitboard empty = ~pos.total_occupancy;
@@ -48,7 +45,7 @@ namespace {
 			while (pushes) {
 				const Square to = BB::popLSB(pushes);
 				if (!(getPawnAttacks(c, to) & pos.pieces[!c][PAWN])) continue;
-				//a rook or queen behind the pawn defends it too, once it moved
+				//a rook or queen behind the pawn defends it too, at least once it moved
 				const bool defended = isSquareAttacked(to, c, pos)
 					|| (getRookAttacks(to, 0, pos.total_occupancy & ~from_bb) & (pos.pieces[c][ROOK] | pos.pieces[c][QUEEN]));
 				if (defended) f(from, to);
@@ -56,7 +53,7 @@ namespace {
 		}
 	}
 
-	//enemy pawns attacked by a c pawn with more attackers than defenders in total
+	//underdefended pawns
 	Bitboard leveredPawns(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard targets = pos.pieces[!c][PAWN] & getAllPawnAttacks(c, pos.pieces[c][PAWN]);
@@ -68,12 +65,12 @@ namespace {
 		return result;
 	}
 
-	//enemy pawns that could still take this pawn on its way to promotion
+	//attackers to this pawn's direct promotion path
 	Bitboard sentries(const Position& pos, Color c, Square pawn) {
 		return ch::pawnAttackSpan(c, BB::oneSquareBB(pawn)) & pos.pieces[!c][PAWN];
 	}
 
-	//not passed yet, but no pawn in front of it and fewer sentries than pawns that march along (itself included)
+	//pawn with more supporting flankers than enemy sentries
 	Bitboard passCandidates(const Position& pos, Color c) {
 		const Bitboard own = pos.pieces[c][PAWN];
 		const Bitboard blocked = BB::rearSpan(c, own | pos.pieces[!c][PAWN]);
@@ -88,13 +85,13 @@ namespace {
 		return result;
 	}
 
-	//what stands in front of this passed pawn. An enemy piece directly in front counts as blockade instead
+	//non-piece - blockading general piece blockade. Confused yet?
+	//JK, an enemy piece is just counted as blockade instead
 	Bitboard pathBlockers(const Position& pos, Color c, Square pawn) {
 		const Bitboard bb = BB::oneSquareBB(pawn);
 		return BB::frontSpan(c, bb) & pos.total_occupancy & ~(BB::forward(c, bb) & pos.color_occupancy[!c]);
 	}
 
-	//Calls f(rook, pawn) for every c rook with a free view on a passed pawn of any color from behind
 	template <typename F>
 	void forEachRookBehindPassedPawn(const Position& pos, Color c, F&& f) {
 		for (const Color pawn_color : { WHITE, BLACK }) {
@@ -108,7 +105,7 @@ namespace {
 		}
 	}
 
-	//c's passed pawns with a promotion square that the enemy's only bishop can never control
+	//passers on the opponent's bad bishop
 	Bitboard passedPawnsBishopCantStop(const Position& pos, Color c) {
 		const Bitboard bishop = pos.pieces[!c][BISHOP];
 		if (BB::popCount(bishop) != 1) return 0;
@@ -352,7 +349,7 @@ namespace components {
 			});
 			return result;
 		});
-		ch::addMoves(result, ctx.pos, [&](Color c, Square from, Square to) {
+		ch::addPseudoLegalEvidence(result, ctx.pos, [&](Color c, Square from, Square to) {
 			bool is_break = false;
 			forEachPawnBreak(ctx.pos, c, [&](Square break_from, Square break_to) {
 				is_break |= from == break_from && to == break_to;
@@ -384,7 +381,7 @@ namespace components {
 			const Bitboard levered = leveredPawns(ctx.pos, c);
 			return levered | (getAllPawnAttacks(!c, levered) & ctx.pos.pieces[c][PAWN]);
 		});
-		ch::addMoves(result, ctx.pos, [&](Color c, Square from, Square to) {
+		ch::addPseudoLegalEvidence(result, ctx.pos, [&](Color c, Square from, Square to) {
 			return (ctx.pos.pieces[c][PAWN] & BB::oneSquareBB(from)) && (leveredPawns(ctx.pos, c) & BB::oneSquareBB(to));
 		});
 		return result;

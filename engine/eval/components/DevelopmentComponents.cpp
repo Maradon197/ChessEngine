@@ -23,7 +23,7 @@ namespace {
 		return pos.pieces[c][ROOK] & ch::relative(c, BB::rankBB(0) | BB::rankBB(1)) & (BB::fileBB(3) | BB::fileBB(4));
 	}
 
-	//queens beyond the 2nd rank
+	//heuristic: exposed = not first two ranks
 	Bitboard exposedQueens(const Position& pos, Color c) {
 		return pos.pieces[c][QUEEN] & ~ch::relative(c, BB::rankBB(0) | BB::rankBB(1));
 	}

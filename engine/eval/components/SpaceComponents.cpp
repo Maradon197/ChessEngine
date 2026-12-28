@@ -11,7 +11,9 @@
 
 
 namespace {
-	//both the d- and the e-file have two pawns that block each other: returns c's two pawns
+	//blocking pawns on C and D files 
+	//missing: what about pieces?
+	//-> Idea: Blockades in center cound here as well, but this is not impl yet
 	Bitboard lockedCenterPawns(const Position& pos, Color c) {
 		const Bitboard blocked = pos.pieces[c][PAWN] & BB::forward(!c, pos.pieces[!c][PAWN]);
 		const Bitboard d_pawn = blocked & BB::fileBB(3);
@@ -19,7 +21,8 @@ namespace {
 		return d_pawn && e_pawn ? d_pawn | e_pawn : Bitboard{ 0 };
 	}
 
-	//squares behind c's pawn chains (without the back rank) that the enemy doesn't attack
+	//non-backrank non-attacked squares behind pawn chains 
+	// (-> stands for chain sustainability)
 	Bitboard safeBase(const Position& pos, Color c) {
 		Bitboard result = 0;
 		Bitboard behind = BB::rearSpan(c, ch::chainPawns(pos, c)) & ~ch::relative(c, BB::rankBB(0));

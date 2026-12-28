@@ -8,12 +8,9 @@
 #include "DataTypes.hpp"
 #include "EngineTypes.hpp"
 
-//The raw values of ALL components at once, for the search. Same numbers as calling every gatherRawValues function,
-//but the expensive part (who attacks what?) is only done once and shared by all components.
-//
+//Claude-written condensation of my components: attack maps are computed over a single pass
 //Changed a ...Raw function? Then change collectAllRawValues too: Flight School's "Shared raw values" check compares them.
 
-//how many raw values each component has per side, in the order of ComponentId
 inline constexpr std::array<std::uint8_t, static_cast<std::size_t>(ComponentId::COUNT)> RAW_VALUE_COUNTS = {
 	4, 2, 2, 2, 2, 1, 4,		//king safety
 	2, 1, 4, 2, 4,				//attack pressure
@@ -40,7 +37,7 @@ inline constexpr auto RAW_VALUE_OFFSETS = [] {
 inline constexpr std::size_t RAW_VALUES_PER_SIDE = RAW_VALUE_OFFSETS.back();
 
 struct AllRawValues {
-	//by color (NOT by side to move): one row with the values of all components
+	//by color!!!
 	std::array<std::array<std::int16_t, RAW_VALUES_PER_SIDE>, 2> sides;
 
 	std::int16_t get(Color color, ComponentId id, std::size_t index) const {
