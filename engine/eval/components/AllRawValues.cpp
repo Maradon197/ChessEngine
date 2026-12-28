@@ -9,7 +9,7 @@
 #include "EngineTypes.hpp"
 #include "ComponentHelpers.hpp"
 
-//How it works:
+//Claude-written condensation of my components:
 //	1. analyzePawns:	everything that only depends on the pawns
 //	2. collectAttacks:	ONE loop over the pieces of a side. Remembers what every piece attacks, counts how often each
 //						square is attacked and fills in all values that belong to single pieces (mobility, center, ...)
