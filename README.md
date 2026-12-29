@@ -5,10 +5,11 @@ A bitboard chess engine in C++ with a GUI sponsored by Qt.
 ```
 app/           the GUI program (ChessEngineGUI): the starter
 core/          engine library (ChessCore): simple, runtime efficient implementation. At least in my dreams
-util/          logic on top of the core that isn't needed for search (ChessUtil), e.g. move notation
+util/          logic on top of the core that isn't needed for search (ChessUtil: FEN, move notation, PGN) + command line tools, see util/README.md
 engine/        the good stuff (or the bad stuff, for now). Split in search and evaluate, not using the principles yet.
 flightschool/  Rhea's own test suite for correctness, search metrics and perft
 gui/           Qt widgets + Doorman (ChessGui): see gui/README.md (slop section- I dont like making frontends)
+database/      labelled positions for tuning and testing: see database/README.md
 
 ```
 

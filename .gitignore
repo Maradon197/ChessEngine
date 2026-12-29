@@ -376,3 +376,6 @@ CMakeLists.txt.user*
 
 # Flight School reports (command line default folder)
 flight-school-reports/
+
+# Labelled positions: too big for git, database/README.md says how to rebuild them
+/database/large/
