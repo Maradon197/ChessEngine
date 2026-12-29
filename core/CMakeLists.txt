@@ -1,14 +1,20 @@
 add_library(ChessCore STATIC
-    DataTypes.hpp
-    Bitboard.hpp
-    AttackTables.hpp            AttackTables.cpp
-    MagicBitboards.hpp          MagicBitboards.cpp
-    AttackDetector.hpp          AttackDetector.cpp
-    BoardState.hpp              BoardState.cpp
-    PseudoLegalMoveGenerator.hpp PseudoLegalMoveGenerator.cpp
-    LegalMoveGenerator.hpp      LegalMoveGenerator.cpp
-    IOHandler.hpp               IOHandler.cpp
-    Zobrist.hpp                 Zobrist.cpp
+    types/DataTypes.hpp
+    types/Bitboard.hpp
+    attacks/AttackTables.hpp                attacks/AttackTables.cpp
+    attacks/MagicBitboards.hpp              attacks/MagicBitboards.cpp
+    attacks/AttackDetector.hpp              attacks/AttackDetector.cpp
+    board/BoardState.hpp                    board/BoardState.cpp
+    board/Zobrist.hpp                       board/Zobrist.cpp
+    movegen/PseudoLegalMoveGenerator.hpp    movegen/PseudoLegalMoveGenerator.cpp
+    movegen/LegalMoveGenerator.hpp          movegen/LegalMoveGenerator.cpp
+    io/IOHandler.hpp                        io/IOHandler.cpp
 )
 
-target_include_directories(ChessCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(ChessCore PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/types
+    ${CMAKE_CURRENT_SOURCE_DIR}/attacks
+    ${CMAKE_CURRENT_SOURCE_DIR}/board
+    ${CMAKE_CURRENT_SOURCE_DIR}/movegen
+    ${CMAKE_CURRENT_SOURCE_DIR}/io
+)

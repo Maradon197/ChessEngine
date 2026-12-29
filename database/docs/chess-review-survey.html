@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What makes a good chess game review?</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f1;--card:#fff;--ink:#1d2620;--soft:#566158;--line:#8a968c;--hair:#d9dfd8;--acc:#2c6446;--on:#fff;--pick:#e4efe7}
+@media(prefers-color-scheme:dark){:root{--bg:#161b18;--card:#1f2622;--ink:#e8ede9;--soft:#a5b1a8;--line:#6d7a70;--hair:#323b35;--acc:#8ccba6;--on:#10231a;--pick:#2a3a31}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:660px;margin:auto;padding:36px 16px 56px}
+h1{font-size:clamp(1.8rem,7vw,2.5rem);line-height:1.12;letter-spacing:-.02em;margin:0 0 18px;text-wrap:balance}
+h2{font-size:1.3rem;margin:44px 0 12px}
+p{margin:0 0 12px}.note,.hint{color:var(--soft)}a{color:var(--acc)}
+fieldset{border:1px solid var(--hair);background:var(--card);border-radius:10px;margin:0 0 14px;padding:18px 16px;min-width:0;scroll-margin-top:12px}
+legend{float:left;width:100%;padding:0;margin:0 0 12px;font-weight:600;line-height:1.4;display:flex;gap:10px}
+legend+*{clear:both}.n{color:var(--acc);min-width:1.3em}
+.hint{font-size:.94rem;margin-bottom:10px}
+.opt{display:flex;gap:12px;align-items:center;min-height:46px;padding:8px 10px;margin:0 -10px;border-radius:8px;cursor:pointer}
+.opt:has(:checked){background:var(--pick)}
+.opt input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--acc)}
+textarea,input[type=text]{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:block}
+textarea{resize:vertical;min-height:84px}
+::placeholder{color:var(--soft);opacity:1}
+.other{margin:4px 0}.why{display:block;font-weight:600;margin:16px 0 8px}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0}
+button{font:inherit;font-weight:600;min-height:48px;padding:10px 18px;border-radius:8px;border:1px solid var(--acc);background:transparent;color:var(--acc);cursor:pointer}
+button.main{background:var(--acc);color:var(--on)}
+#clear{border:0;padding-left:0;font-weight:400;text-decoration:underline}
+[hidden]{display:none!important}
+.warn{border:1px solid var(--line);border-radius:8px;padding:12px}
+</style></head><body><main>
+<h1>What makes a good chess game review?</h1>
+<p>Hi! I’m building a chess program and want its game review to feel more like going through a game with a good coach or a strong friend. Before I start, I’d like to know what works for you.</p>
+<p>It takes about 5 to 10 minutes. Short notes are fine, and you can skip anything. When you’re done, send me your answers with the buttons at the end.</p>
+<p>By “review” I mean any time you looked back at a finished game, whether with a coach, your opponent, a friend or a club mate.</p>
+<noscript><p class="warn"><b>You’re seeing a preview.</b> The send buttons won’t work here. Please open this file in a browser such as Chrome, Safari or Firefox before you start.</p></noscript>
+<form id="f" autocomplete="off" onsubmit="return false">
+<h2>About you</h2><fieldset id="q1" data-n="1"><legend><b class="n">1</b><span>Roughly how strong are you at the moment?</span></legend><p class="hint" id="h1">Rating and where, e.g. “1400 Lichess rapid”, or just “beginner”.</p><input type="text" id="q1t" aria-label="Your strength" placeholder="Write here…"></fieldset><fieldset id="q2" data-n="2"><legend><b class="n">2</b><span>Who have you reviewed games with?</span></legend><p class="hint" id="h2">Tick all that apply.</p><div class="opts"><label class="opt"><input type="checkbox" name="q2" value="A coach or trainer"><span>A coach or trainer</span></label><label class="opt"><input type="checkbox" name="q2" value="A stronger player"><span>A stronger player</span></label><label class="opt"><input type="checkbox" name="q2" value="Someone around my level"><span>Someone around my level</span></label><label class="opt"><input type="checkbox" name="q2" value="My opponent, right after the game"><span>My opponent, right after the game</span></label><label class="opt"><input type="checkbox" name="q2" value="Only by myself"><span>Only by myself</span></label><label class="opt"><input type="checkbox" name="q2" value="Only with a computer"><span>Only with a computer</span></label><label class="opt"><input type="checkbox" name="q2" value="I have never really reviewed a game"><span>I have never really reviewed a game</span></label></div></fieldset>
+<h2>Reviewing with another person</h2><p class="note">Never done this? Try to imagine it in your head, or <a href="#q7">skip to question 7</a>.</p><fieldset id="q3" data-n="3"><legend><b class="n">3</b><span>Think of one review with another person that really helped you. What happened, and what did they do or say that made it good?</span></legend><textarea id="q3t" rows="4" aria-label="Think of one review with another person that really helped you. What happened, and what did they do or say that made it good?" placeholder="Write here…"></textarea></fieldset><fieldset id="q4" data-n="4"><legend><b class="n">4</b><span>What did you take away from it? Did you do anything differently in later games?</span></legend><textarea id="q4t" rows="4" aria-label="What did you take away from it? Did you do anything differently in later games?" placeholder="Write here…"></textarea></fieldset><fieldset id="q5" data-n="5"><legend><b class="n">5</b><span>Now think of a review with another person that was not much use, or not much fun. What went wrong?</span></legend><textarea id="q5t" rows="4" aria-label="Now think of a review with another person that was not much use, or not much fun. What went wrong?" placeholder="Write here…"></textarea></fieldset><fieldset id="q6" data-n="6"><legend><b class="n">6</b><span>How did the two of you decide which moments of the game to talk about, and how much of the talking did you do yourself?</span></legend><textarea id="q6t" rows="4" aria-label="How did the two of you decide which moments of the game to talk about, and how much of the talking did you do yourself?" placeholder="Write here…"></textarea></fieldset>
+<h2>Your ideal review</h2><fieldset id="q7" data-n="7"><legend><b class="n">7</b><span>You just lost a game and a coach you like sits down with you for 15 minutes. How should those 15 minutes go?</span></legend><textarea id="q7t" rows="4" aria-label="You just lost a game and a coach you like sits down with you for 15 minutes. How should those 15 minutes go?" placeholder="Write here…"></textarea></fieldset><fieldset id="q8" data-n="8"><legend><b class="n">8</b><span>You made a bad move. What would you want the coach to do first?</span></legend><p class="hint" id="h8">Pick one.</p><div class="opts"><label class="opt"><input type="radio" name="q8" value="Ask what I was thinking"><span>Ask what I was thinking</span></label><label class="opt"><input type="radio" name="q8" value="Let me look for a better move myself"><span>Let me look for a better move myself</span></label><label class="opt"><input type="radio" name="q8" value="Show me the better move"><span>Show me the better move</span></label><label class="opt"><input type="radio" name="q8" value="Explain what was wrong with my move"><span>Explain what was wrong with my move</span></label><label class="opt"><input type="radio" name="q8" value="Show me how the opponent could have punished it"><span>Show me how the opponent could have punished it</span></label><label class="opt"><input type="radio" name="q8" value="Something else"><span>Something else</span></label><input type="text" class="other" id="q8o" aria-label="Something else" placeholder="What else?"></div><label class="why" for="q8t">Why that one?</label><textarea id="q8t" rows="3" aria-label="Why that one?" placeholder="Write here…"></textarea></fieldset><fieldset id="q9" data-n="9"><legend><b class="n">9</b><span>Which of these matter most to you in a review?</span></legend><p class="hint" id="h9">Tick up to 3.</p><div class="opts"><label class="opt"><input type="checkbox" name="q9" value="Finding my biggest mistakes"><span>Finding my biggest mistakes</span></label><label class="opt"><input type="checkbox" name="q9" value="Understanding why a move was good or bad"><span>Understanding why a move was good or bad</span></label><label class="opt"><input type="checkbox" name="q9" value="Hearing what I did well"><span>Hearing what I did well</span></label><label class="opt"><input type="checkbox" name="q9" value="Plans and ideas, not just single moves"><span>Plans and ideas, not just single moves</span></label><label class="opt"><input type="checkbox" name="q9" value="Spotting mistakes I repeat across games"><span>Spotting mistakes I repeat across games</span></label><label class="opt"><input type="checkbox" name="q9" value="Working on how I think and use my time"><span>Working on how I think and use my time</span></label><label class="opt"><input type="checkbox" name="q9" value="Learning about the opening I played"><span>Learning about the opening I played</span></label><label class="opt"><input type="checkbox" name="q9" value="Knowing what to practise next"><span>Knowing what to practise next</span></label><label class="opt"><input type="checkbox" name="q9" value="Something else"><span>Something else</span></label><input type="text" class="other" id="q9o" aria-label="Something else" placeholder="What else?"></div></fieldset>
+<h2>Reviewing with a computer</h2><fieldset id="q10" data-n="10"><legend><b class="n">10</b><span>If you have used a computer review (Chess.com, Lichess or similar): what does a person give you that the computer doesn’t? And what does the computer do better?</span></legend><textarea id="q10t" rows="4" aria-label="If you have used a computer review (Chess.com, Lichess or similar): what does a person give you that the computer doesn’t? And what does the computer do better?" placeholder="Write here…"></textarea></fieldset>
+<h2>Last one</h2><fieldset id="q11" data-n="11"><legend><b class="n">11</b><span>Anything else a good review should do, or should never do?</span></legend><textarea id="q11t" rows="4" aria-label="Anything else a good review should do, or should never do?" placeholder="Write here…"></textarea></fieldset>
+<h2>Thank you!</h2>
+<p>Nothing is sent automatically. Copy, share or save your answers, then send them back to me.</p>
+<div class="btns"><button type="button" class="main" id="share" hidden>Share answers</button><button type="button" id="copy">Copy answers</button><button type="button" id="save">Save as a text file</button></div>
+<p id="msg" role="status"></p>
+<textarea id="out" rows="10" readonly hidden aria-label="Your answers as text"></textarea>
+<button type="button" id="clear">Clear all answers</button>
+</form></main>
+<script>
+(function(){
+var f=document.getElementById('f'),$=function(i){return document.getElementById(i)},KEY='chess-review-survey';
+var all=[].slice.call(f.querySelectorAll('fieldset input,fieldset textarea'));
+function limit(){var b=[].slice.call(f.querySelectorAll('input[name=q9]')),n=b.filter(function(x){return x.checked}).length;
+ b.forEach(function(x){x.disabled=n>=3&&!x.checked;x.parentNode.style.opacity=x.disabled?.5:1});
+ $('q9o').disabled=n>=3&&!b[b.length-1].checked;
+ $('h9').textContent=n>=3?'That’s 3. Untick one to change your mind.':'Tick up to 3.'}
+var touched=false;
+function store(){touched=true;var v=JSON.stringify(all.map(function(x){return x.type=='checkbox'||x.type=='radio'?x.checked:x.value}));
+ try{localStorage.setItem(KEY,v)}catch(e){}try{history.replaceState({survey:v},'')}catch(e){}}
+function load(){if(touched)return true;var v=null;try{v=history.state&&history.state.survey}catch(e){}
+ if(!v)try{v=localStorage.getItem(KEY)}catch(e){}
+ try{var s=JSON.parse(v);if(s&&s.length==all.length){all.forEach(function(x,i){if(typeof s[i]=='boolean')x.checked=s[i];else x.value=s[i]});limit();return true}}catch(e){}return false}
+if(!load()){setTimeout(load,300);setTimeout(load,1200)}
+limit();
+f.addEventListener('input',function(ev){var t=ev.target;
+ if(t.className=='other'&&t.value.trim()){var b=f.querySelectorAll('input[name='+t.id.slice(0,-1)+']');b[b.length-1].checked=true}
+ limit();store()});
+f.addEventListener('change',function(){limit();store()});
+/* tapping a chosen single-choice answer again clears it */
+var was=null;
+f.querySelectorAll('input[type=radio]').forEach(function(r){
+ r.parentNode.addEventListener('pointerdown',function(){was=r.checked?r:null});
+ r.addEventListener('click',function(){if(was===r){r.checked=false;store()}was=null})});
+function text(){var o=['# What makes a good chess game review?'];
+ f.querySelectorAll('fieldset').forEach(function(q){var n=q.dataset.n;
+  o.push('','**'+n+'. '+q.querySelector('legend span').textContent+'**','');
+  q.querySelectorAll('.opt input').forEach(function(x){var l=x.value;if(l=='Something else')l+=': '+$('q'+n+'o').value.trim();o.push('* ['+(x.checked?'x':' ')+'] '+l.trim())});
+  var t=$('q'+n+'t');if(t){if(n==8)o.push('','Why that one?','');o.push('> '+t.value.trim().replace(/\n/g,'\n> '))}});
+ return o.join('\n')+'\n'}
+function say(m){$('msg').textContent=m}
+function show(){var o=$('out');o.hidden=false;o.value=text();o.focus();o.select();o.setSelectionRange(0,o.value.length)}
+if(navigator.share)$('share').hidden=false;else $('copy').className='main';
+$('share').onclick=function(){navigator.share({title:'Chess review survey',text:text()}).then(function(){say('Shared. Thank you!')},function(e){if(e.name!='AbortError'){show();say('Sharing didn’t work here. Copy the text below instead.')}})};
+$('copy').onclick=function(){function old(){show();var ok=false;try{ok=document.execCommand('copy')}catch(e){}say(ok?'Copied. Now paste it into a message to me.':'Copying didn’t work here. Select the text below and copy it.')}
+ if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text()).then(function(){say('Copied. Now paste it into a message to me.')},old);else old()};
+$('save').onclick=function(){var a=document.createElement('a'),u=URL.createObjectURL(new Blob([text()],{type:'text/plain;charset=utf-8'}));a.href=u;a.download='chess-review-answers.txt';document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},5000);say('Saved as chess-review-answers.txt. Send me that file.')};
+$('clear').onclick=function(){if(confirm('Clear all your answers?')){f.reset();limit();store();$('out').hidden=true;say('Cleared.')}};
+})();
+</script></body></html>
