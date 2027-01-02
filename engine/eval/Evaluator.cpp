@@ -10,6 +10,7 @@
 #include "Bitboard.hpp"
 #include "AllRawValues.hpp"
 #include "TunedWeights.hpp"
+#include "PairTerms.hpp"
 
 namespace {
 
@@ -146,6 +147,7 @@ EvalValue Evaluator::overallScore(const Position& pos) {
 		middlegame += difference * WEIGHT_ROWS.middlegame[i];
 		endgame += difference * WEIGHT_ROWS.endgame[i];
 	}
+	pairs::addAll(own_values, enemy_values, middlegame, endgame);
 
 	const float middlegame_share = std::min(phase, 24) / 24.0f;	//promotions can push the phase above 24
 	const float centipawns = TUNED_TEMPO

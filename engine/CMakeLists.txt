@@ -3,6 +3,7 @@ add_library(ChessEngine STATIC
     RheaVersion.hpp
     eval/Evaluator.hpp                              eval/Evaluator.cpp
     eval/TunedWeights.hpp
+    eval/PairTerms.hpp
     eval/principles/PrincipleFunctions.hpp
     eval/principles/PrincipleRegistry.hpp           eval/principles/PrincipleRegistry.cpp
     eval/principles/DevelopmentPrinciples.cpp

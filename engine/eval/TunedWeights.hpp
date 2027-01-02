@@ -14,74 +14,136 @@ struct TunedComponent {
 	std::array<TunedWeight, MAX_RAW_VALUES> weights{};
 };
 
-constexpr float TUNED_TEMPO = 33.76f;	//inertia advantage of the side to move
+//What the pairs are made of, see PairTerms.hpp
+enum class PairInputId {
+	KING_HARASSERS,
+	KING_CENTRALITY,
+	PAWNS_IN_FRONT_OF_KING,
+	KING_CAN_CASTLE,
+	KING_ATTACKERS,
+	ATTACKER_DISTANCE,
+	PAWN_STORM_STRENGTH,
+	SAFE_CHECKS,
+	PASSED_PAWN_ADVANCEMENT,
+	ROOK_MOBILITY,
+	BLOCKADE_SQUARES,
+	QUEEN_ON_BOARD,
+	FILES_AT_KING,
+	MINOR_MOBILITY,
+	ALL_THREATS,
+};
+
+//two of them working together
+enum class PairType { SAME_SIDE, VERSUS };
+struct TunedPair {
+	PairType type = PairType::SAME_SIDE;
+	PairInputId a{};
+	PairInputId b{};
+	TunedWeight weight;
+};
+
+constexpr float TUNED_TEMPO = 36.01f;	//inertia advantage of the side to move
 
 constexpr std::array<TunedWeight, 5> TUNED_MATERIAL = { {
-	{ 51.8f, 112.58f },		//pawn
-	{ 364.57f, 274.13f },	//knight
-	{ 362.12f, 290.95f },	//bishop
-	{ 461.98f, 542.58f },	//rook
-	{ 1088.15f, 945.15f },		//queen
+	{ 49.93f, 109.73f },		//pawn
+	{ 371.92f, 274.24f },	//knight
+	{ 358.72f, 312.36f },	//bishop
+	{ 470.18f, 551.98f },	//rook
+	{ 1085.4f, 920.4f },		//queen
 } };
 
-//From Texel tuning on 1.3 million positions rated by Stockfish 16
+//From Texel tuning on 630,000 positions rated by Stockfish 16, together with TUNED_PAIRS (util/eval_lab).
 constexpr auto TUNED_COMPONENTS = std::to_array<TunedComponent>({
-	{ ComponentId::KING_HARASSERS, { { { -3.88f, -2.07f }, { -9.5f, 6.38f }, { 2.01f, -12.73f }, { -7.66f, 12.02f } } } },
-	{ ComponentId::KING_CENTRALITY, { { { 22.31f, -7.68f }, { 12.78f, -3.08f } } } },
-	{ ComponentId::PAWNS_IN_FRONT_OF_KING, { { { 11.04f, -7.23f }, { -0.57f, -1.0f } } } },
-	{ ComponentId::OPEN_FILES_AT_KING, { { { -40.2f, 5.16f }, { -11.34f, -1.04f } } } },
-	{ ComponentId::SEMI_OPEN_FILES_AT_KING, { { { -26.38f, 12.19f }, { -25.37f, 16.65f } } } },
-	{ ComponentId::KING_LUFT, { { { 4.71f, 0.89f } } } },
-	{ ComponentId::KING_CAN_CASTLE, { { { 15.44f, -23.63f }, { 2.39f, 6.47f }, { 12.63f, -1.35f }, { 5.25f, 6.97f } } } },
-	{ ComponentId::KING_ATTACKERS, { { { 18.17f, -0.19f }, { -11.43f, -5.97f } } } },
-	{ ComponentId::KING_DEFENDERS, { { { 10.9f, -0.85f } } } },
-	{ ComponentId::ATTACKER_DISTANCE, { { { 30.62f, -21.49f }, { 47.75f, -11.76f }, { 17.68f, 1.72f }, { 9.34f, 3.05f } } } },
-	{ ComponentId::ATTACKER_COORDINATION, { { { 51.76f, -2.02f }, { 85.84f, 0.97f } } } },
-	{ ComponentId::PAWN_STORM_STRENGTH, { { { -6.08f, 6.72f }, { 5.4f, 0.09f }, { 53.5f, -31.11f }, { -56.92f, -61.14f } } } },
-	{ ComponentId::KING_PAWN_PROXIMITY, { { { 7.37f, 5.9f }, { 1.17f, 7.16f }, { 4.77f, 2.61f }, { 53.26f, 45.55f }, { -11.02f, 16.16f }, { -16.45f, 8.9f } } } },
-	{ ComponentId::KING_KEY_SQUARES_OCCUPANCY, { { { 28.35f, 64.07f } } } },
-	{ ComponentId::KNIGHTS_DEVELOPED, { { { -8.98f, -27.17f } } } },
-	{ ComponentId::BISHOPS_DEVELOPED, { { { -6.27f, -6.29f } } } },
-	{ ComponentId::CENTRAL_ROOKS, { { { 11.4f, -12.04f } } } },
-	{ ComponentId::QUEEN_EXPOSURE, { { { -6.7f, 30.6f }, { -10.88f, -17.09f } } } },
-	{ ComponentId::THREATS_MVV_LVA, { { { 5.52f, 35.67f }, { 28.95f, 33.82f }, { 41.45f, 32.77f }, { 28.41f, 23.14f }, { 57.98f, -31.16f }, { 50.83f, 37.69f }, { 53.67f, 41.89f } } } },
-	{ ComponentId::PAWN_HARASSMENT, { { { 65.31f, 20.17f }, { 75.54f, 36.68f }, { 73.95f, 0.35f }, { 71.8f, -17.89f } } } },
-	{ ComponentId::SAFE_CHECKS, { { { 104.33f, -6.51f }, { 36.06f, 10.62f }, { 90.95f, -6.79f }, { 59.02f, -0.3f } } } },
-	{ ComponentId::CENTER_CONTROL, { { { 5.3f, -8.64f }, { 5.56f, 1.77f }, { 5.54f, 2.34f }, { 2.07f, 0.81f }, { 5.28f, 4.55f } } } },
-	{ ComponentId::BASE_CONTROL, { { { 4.27f, 3.91f } } } },
-	{ ComponentId::PAWN_CHAINS, { { { 1.1f, -0.44f } } } },
-	{ ComponentId::DOUBLED_PAWNS, { { { 9.78f, -28.92f } } } },
-	{ ComponentId::ISOLATED_PAWNS, { { { -12.06f, -2.61f } } } },
-	{ ComponentId::BACKWARDS_PAWNS, { { { -17.19f, -2.62f } } } },
-	{ ComponentId::PAWN_ISLANDS, { { { -19.5f, 12.44f } } } },
-	{ ComponentId::PASSED_PAWNS, { { { 11.46f, 31.14f }, { 7.56f, 8.62f } } } },
-	{ ComponentId::C_AND_D_PAWNS, { { { 38.44f, 9.84f } } } },
-	{ ComponentId::PRESSURE_ON_WEAKNESS, { { { -4.18f, 21.78f }, { -0.71f, 12.46f }, { 2.7f, 19.05f }, { 3.63f, -0.88f } } } },
-	{ ComponentId::OUTPOST_SQUARES, { { { 1.54f, -0.56f }, { -1.61f, 2.86f }, { 2.81f, 3.63f } } } },
-	{ ComponentId::PAWN_BREAKS, { { { -0.31f, 8.43f } } } },
-	{ ComponentId::PAWN_LEVERS, { { { 1.01f, 7.25f } } } },
-	{ ComponentId::PASS_CANDIDATES, { { { 8.02f, 8.21f } } } },
-	{ ComponentId::PASSED_PAWN_ADVANCEMENT, { { { -8.82f, -26.4f }, { -15.11f, -21.93f }, { -6.09f, 4.16f }, { 18.8f, 35.05f }, { 58.57f, 123.72f }, { 140.88f, 194.55f } } } },
-	{ ComponentId::PASSED_PAWN_PATH, { { { -0.06f, 8.91f }, { 12.67f, -20.33f } } } },
-	{ ComponentId::ROOKS_BEHIND_PASSED_PAWNS, { { { 6.52f, 17.78f }, { 38.87f, 35.37f } } } },
-	{ ComponentId::PASSED_PAWNS_ON_BAD_BISHOP_COLOR, { { { 14.31f, -13.13f } } } },
-	{ ComponentId::KNIGHTS_ON_OUTPOSTS, { { { 31.85f, 21.21f } } } },
-	{ ComponentId::KNIGHT_MOBILITY, { { { 0.12f, 0.11f }, { 8.44f, 2.23f }, { 2.05f, 0.83f } } } },
-	{ ComponentId::FIANCHETTOED_BISHOPS, { { { 12.37f, -15.33f } } } },
-	{ ComponentId::GOOD_BAD_BISHOP, { { { -0.07f, -3.19f }, { 5.34f, 2.68f } } } },
-	{ ComponentId::BISHOP_PAIR, { { { 50.69f, 65.83f } } } },
-	{ ComponentId::BISHOP_MOBILITY, { { { -0.17f, -0.13f }, { 4.21f, 0.95f }, { 4.82f, 0.41f } } } },
-	{ ComponentId::CONNECTED_ROOKS, { { { 8.75f, 14.64f } } } },
-	{ ComponentId::ROOK_ON_OPEN_FILE, { { { 36.35f, 8.82f } } } },
-	{ ComponentId::ROOK_ON_SEMI_OPEN_FILE, { { { 13.31f, 4.31f } } } },
-	{ ComponentId::ROOK_ON_SEVENTH, { { { 14.74f, 18.44f } } } },
-	{ ComponentId::LIFTED_ROOK, { { { 4.24f, -6.11f } } } },
-	{ ComponentId::ROOK_MOBILITY, { { { 0.03f, 0.07f }, { 3.41f, 1.28f }, { 3.17f, 0.38f } } } },
-	{ ComponentId::BLOCKADE_SQUARES, { { { 26.22f, 57.88f }, { 24.13f, 69.65f }, { 12.32f, 34.41f }, { 1.04f, 14.91f }, { 80.03f, 40.04f } } } },
-	{ ComponentId::PINS, { { { 8.53f, 25.06f }, { 17.81f, 33.47f }, { 12.73f, 19.71f } } } },
-	{ ComponentId::X_RAY_ATTACKS, { { { 18.31f, 0.1f }, { 74.33f, 219.5f } } } },
-	{ ComponentId::LONG_DIAGONALS, { { { 1.12f, -3.08f }, { -5.36f, 3.58f } } } },
-	{ ComponentId::BATTERIES, { { { 28.55f, 21.36f }, { 10.54f, 5.61f } } } },
+	{ ComponentId::KING_HARASSERS, { { { 10.01f, -7.02f }, { -1.03f, 2.87f }, { 9.84f, -9.75f }, { 1.1f, -17.87f } } } },
+	{ ComponentId::KING_CENTRALITY, { { { 5.96f, 2.92f }, { 3.9f, 4.1f } } } },
+	{ ComponentId::PAWNS_IN_FRONT_OF_KING, { { { -40.01f, 30.65f }, { -22.12f, 23.94f } } } },
+	{ ComponentId::OPEN_FILES_AT_KING, { { { -34.44f, -18.18f }, { 7.47f, -25.36f } } } },
+	{ ComponentId::SEMI_OPEN_FILES_AT_KING, { { { -14.26f, -1.21f }, { -7.97f, 0.82f } } } },
+	{ ComponentId::KING_LUFT, { { { -0.76f, 6.18f } } } },
+	{ ComponentId::KING_CAN_CASTLE, { { { 36.61f, -74.5f }, { 9.95f, -13.9f }, { 13.28f, 22.11f }, { 6.27f, 12.81f } } } },
+	{ ComponentId::KING_ATTACKERS, { { { 3.34f, -5.18f }, { -18.18f, -2.22f } } } },
+	{ ComponentId::KING_DEFENDERS, { { { 13.76f, 0.02f } } } },
+	{ ComponentId::ATTACKER_DISTANCE, { { { -138.63f, 41.1f }, { -55.75f, 26.13f }, { -34.59f, 19.35f }, { -14.99f, 10.2f } } } },
+	{ ComponentId::ATTACKER_COORDINATION, { { { 11.64f, 8.52f }, { 27.21f, 16.35f } } } },
+	{ ComponentId::PAWN_STORM_STRENGTH, { { { 1.13f, 4.18f }, { 2.48f, 12.8f }, { 44.13f, 4.53f }, { -6.37f, 21.68f } } } },
+	{ ComponentId::KING_PAWN_PROXIMITY, { { { 21.27f, 8.36f }, { 10.99f, 3.59f }, { 12.02f, -0.88f }, { 25.62f, 58.4f }, { -38.34f, 21.12f }, { -25.96f, 12.1f } } } },
+	{ ComponentId::KING_KEY_SQUARES_OCCUPANCY, { { { 81.37f, 55.98f } } } },
+	{ ComponentId::KNIGHTS_DEVELOPED, { { { -10.63f, -33.15f } } } },
+	{ ComponentId::BISHOPS_DEVELOPED, { { { -4.65f, -4.43f } } } },
+	{ ComponentId::CENTRAL_ROOKS, { { { 16.39f, -16.92f } } } },
+	{ ComponentId::QUEEN_EXPOSURE, { { { -10.75f, 34.2f }, { -5.27f, -11.5f } } } },
+	{ ComponentId::THREATS_MVV_LVA, { { { -7.72f, 43.34f }, { 15.69f, 50.08f }, { 25.1f, 48.08f }, { 28.15f, 24.55f }, { 40.37f, 14.97f }, { 36.54f, 42.32f }, { 41.07f, 54.6f } } } },
+	{ ComponentId::PAWN_HARASSMENT, { { { 48.89f, 39.84f }, { 57.31f, 46.46f }, { 63.32f, 20.75f }, { 60.08f, -8.97f } } } },
+	{ ComponentId::SAFE_CHECKS, { { { 108.96f, 15.99f }, { 40.63f, 33.71f }, { 82.18f, 6.13f }, { 47.42f, 28.7f } } } },
+	{ ComponentId::CENTER_CONTROL, { { { 6.3f, -11.73f }, { 5.49f, -3.64f }, { 7.25f, 2.1f }, { 0.76f, 2.35f }, { 5.09f, 7.92f } } } },
+	{ ComponentId::BASE_CONTROL, { { { 3.71f, 4.29f } } } },
+	{ ComponentId::PAWN_CHAINS, { { { -0.09f, 2.93f } } } },
+	{ ComponentId::DOUBLED_PAWNS, { { { 7.14f, -27.03f } } } },
+	{ ComponentId::ISOLATED_PAWNS, { { { -10.39f, -3.36f } } } },
+	{ ComponentId::BACKWARDS_PAWNS, { { { -13.56f, -3.95f } } } },
+	{ ComponentId::PAWN_ISLANDS, { { { -14.28f, 3.68f } } } },
+	{ ComponentId::PASSED_PAWNS, { { { -0.69f, 43.49f }, { 2.4f, 9.07f } } } },
+	{ ComponentId::C_AND_D_PAWNS, { { { 34.89f, 5.63f } } } },
+	{ ComponentId::PRESSURE_ON_WEAKNESS, { { { -4.69f, 15.51f }, { -3.56f, 11.69f }, { 2.97f, 19.57f }, { 1.79f, 1.64f } } } },
+	{ ComponentId::OUTPOST_SQUARES, { { { 3.38f, 1.24f }, { 3.95f, 4.45f }, { 6.57f, 4.28f } } } },
+	{ ComponentId::PAWN_BREAKS, { { { 2.47f, 6.62f } } } },
+	{ ComponentId::PAWN_LEVERS, { { { -3.56f, 4.08f } } } },
+	{ ComponentId::PASS_CANDIDATES, { { { 7.14f, 12.36f } } } },
+	{ ComponentId::PASSED_PAWN_ADVANCEMENT, { { { 4.22f, -34.18f }, { 6.26f, -30.62f }, { -3.92f, 13.55f }, { -0.69f, 58.44f }, { -18.64f, 168.43f }, { -21.26f, 256.9f } } } },
+	{ ComponentId::PASSED_PAWN_PATH, { { { -10.43f, 10.39f }, { 3.64f, -19.62f } } } },
+	{ ComponentId::ROOKS_BEHIND_PASSED_PAWNS, { { { 11.15f, 16.56f }, { 8.49f, 51.86f } } } },
+	{ ComponentId::PASSED_PAWNS_ON_BAD_BISHOP_COLOR, { { { 7.91f, -3.08f } } } },
+	{ ComponentId::KNIGHTS_ON_OUTPOSTS, { { { 32.3f, 21.7f } } } },
+	{ ComponentId::KNIGHT_MOBILITY, { { { 7.48f, 0.22f }, { 17.48f, 12.56f }, { 0.53f, 1.76f } } } },
+	{ ComponentId::FIANCHETTOED_BISHOPS, { { { 14.36f, -11.19f } } } },
+	{ ComponentId::GOOD_BAD_BISHOP, { { { 2.52f, -8.88f }, { 9.28f, -3.16f } } } },
+	{ ComponentId::BISHOP_PAIR, { { { 57.6f, 41.76f } } } },
+	{ ComponentId::BISHOP_MOBILITY, { { { -3.57f, 21.28f }, { 11.93f, 12.19f }, { 5.77f, -4.29f } } } },
+	{ ComponentId::CONNECTED_ROOKS, { { { 8.03f, 13.14f } } } },
+	{ ComponentId::ROOK_ON_OPEN_FILE, { { { 30.68f, 14.45f } } } },
+	{ ComponentId::ROOK_ON_SEMI_OPEN_FILE, { { { 13.92f, 5.9f } } } },
+	{ ComponentId::ROOK_ON_SEVENTH, { { { 13.65f, 18.21f } } } },
+	{ ComponentId::LIFTED_ROOK, { { { 6.12f, -4.51f } } } },
+	{ ComponentId::ROOK_MOBILITY, { { { 8.23f, 9.47f }, { 1.3f, 2.64f }, { 2.9f, -1.54f } } } },
+	{ ComponentId::BLOCKADE_SQUARES, { { { 35.11f, 25.41f }, { 31.66f, 23.33f }, { 16.14f, -12.29f }, { 19.56f, -27.4f }, { 81.86f, -11.52f } } } },
+	{ ComponentId::PINS, { { { 9.69f, 21.01f }, { 25.04f, 17.37f }, { 15.4f, 17.89f } } } },
+	{ ComponentId::X_RAY_ATTACKS, { { { 19.22f, -0.08f }, { 57.34f, 117.0f } } } },
+	{ ComponentId::LONG_DIAGONALS, { { { -2.9f, 4.77f }, { -8.2f, 11.36f } } } },
+	{ ComponentId::BATTERIES, { { { 22.82f, 31.84f }, { 5.61f, 18.46f } } } },
+});
+
+//What two values are worth together, on top of their own weights above. Strongest first
+constexpr auto TUNED_PAIRS = std::to_array<TunedPair>({
+	{ PairType::SAME_SIDE, PairInputId::KING_ATTACKERS, PairInputId::SAFE_CHECKS, { 14.58f, -5.78f } },
+	{ PairType::SAME_SIDE, PairInputId::PAWNS_IN_FRONT_OF_KING, PairInputId::KING_CENTRALITY, { 4.325f, -4.071f } },
+	{ PairType::VERSUS, PairInputId::ATTACKER_DISTANCE, PairInputId::FILES_AT_KING, { 4.757f, -3.166f } },
+	{ PairType::VERSUS, PairInputId::SAFE_CHECKS, PairInputId::ALL_THREATS, { 21.263f, 13.105f } },
+	{ PairType::SAME_SIDE, PairInputId::SAFE_CHECKS, PairInputId::SAFE_CHECKS, { -6.145f, -7.864f } },
+	{ PairType::SAME_SIDE, PairInputId::QUEEN_ON_BOARD, PairInputId::KING_CENTRALITY, { 20.979f, -4.289f } },
+	{ PairType::VERSUS, PairInputId::KING_HARASSERS, PairInputId::PAWNS_IN_FRONT_OF_KING, { -4.338f, 1.969f } },
+	{ PairType::SAME_SIDE, PairInputId::QUEEN_ON_BOARD, PairInputId::PAWNS_IN_FRONT_OF_KING, { -3.63f, 15.828f } },
+	{ PairType::VERSUS, PairInputId::FILES_AT_KING, PairInputId::MINOR_MOBILITY, { -0.538f, 1.699f } },
+	{ PairType::SAME_SIDE, PairInputId::ATTACKER_DISTANCE, PairInputId::ROOK_MOBILITY, { 0.559f, -0.681f } },
+	{ PairType::VERSUS, PairInputId::PASSED_PAWN_ADVANCEMENT, PairInputId::BLOCKADE_SQUARES, { 0.135f, -13.449f } },
+	{ PairType::SAME_SIDE, PairInputId::KING_CENTRALITY, PairInputId::PASSED_PAWN_ADVANCEMENT, { 3.495f, -3.543f } },
+	{ PairType::SAME_SIDE, PairInputId::MINOR_MOBILITY, PairInputId::MINOR_MOBILITY, { -0.187f, -0.093f } },
+	{ PairType::VERSUS, PairInputId::QUEEN_ON_BOARD, PairInputId::MINOR_MOBILITY, { -7.15f, 14.142f } },
+	{ PairType::SAME_SIDE, PairInputId::KING_HARASSERS, PairInputId::QUEEN_ON_BOARD, { 18.197f, 11.533f } },
+	{ PairType::SAME_SIDE, PairInputId::ALL_THREATS, PairInputId::ALL_THREATS, { 10.203f, -0.163f } },
+	{ PairType::SAME_SIDE, PairInputId::KING_ATTACKERS, PairInputId::KING_ATTACKERS, { 2.135f, 1.434f } },
+	{ PairType::VERSUS, PairInputId::ATTACKER_DISTANCE, PairInputId::KING_CENTRALITY, { 2.931f, 0.965f } },
+	{ PairType::VERSUS, PairInputId::KING_CENTRALITY, PairInputId::MINOR_MOBILITY, { 0.67f, 0.485f } },
+	{ PairType::VERSUS, PairInputId::SAFE_CHECKS, PairInputId::KING_CAN_CASTLE, { -21.685f, 52.695f } },
+	{ PairType::SAME_SIDE, PairInputId::ATTACKER_DISTANCE, PairInputId::ATTACKER_DISTANCE, { 1.777f, -0.742f } },
+	{ PairType::SAME_SIDE, PairInputId::PAWN_STORM_STRENGTH, PairInputId::PASSED_PAWN_ADVANCEMENT, { -1.175f, -3.453f } },
+	{ PairType::SAME_SIDE, PairInputId::PASSED_PAWN_ADVANCEMENT, PairInputId::PASSED_PAWN_ADVANCEMENT, { 1.945f, 1.245f } },
+	{ PairType::VERSUS, PairInputId::PAWNS_IN_FRONT_OF_KING, PairInputId::ROOK_MOBILITY, { 1.021f, -1.224f } },
+	{ PairType::SAME_SIDE, PairInputId::QUEEN_ON_BOARD, PairInputId::MINOR_MOBILITY, { -8.304f, 5.207f } },
+	{ PairType::VERSUS, PairInputId::FILES_AT_KING, PairInputId::PASSED_PAWN_ADVANCEMENT, { 1.579f, 1.71f } },
+	{ PairType::SAME_SIDE, PairInputId::ATTACKER_DISTANCE, PairInputId::PASSED_PAWN_ADVANCEMENT, { 2.673f, -0.163f } },
+	{ PairType::VERSUS, PairInputId::PAWNS_IN_FRONT_OF_KING, PairInputId::FILES_AT_KING, { 2.114f, -2.368f } },
+	{ PairType::VERSUS, PairInputId::QUEEN_ON_BOARD, PairInputId::ROOK_MOBILITY, { -8.659f, 7.751f } },
+	{ PairType::SAME_SIDE, PairInputId::PAWNS_IN_FRONT_OF_KING, PairInputId::ROOK_MOBILITY, { -0.842f, 1.175f } },
 });
 
 #endif //!INCLUDED__CHESS_ENGINE__TUNED_WEIGHTS_HPP
