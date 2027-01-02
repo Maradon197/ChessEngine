@@ -8,6 +8,17 @@ if(MSVC)
     add_compile_options(/utf-8)
 endif()
 
+#AVX2 and friends make the search a lot faster, but the program then needs a CPU from about 2013 or newer.
+#Turn off for older ones: -DCHESS_USE_AVX2=OFF. Other processors (e.g. ARM phones) ignore it
+option(CHESS_USE_AVX2 "Build for x64 CPUs with AVX2 (faster, won't start on older CPUs)" ON)
+if(CHESS_USE_AVX2 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    if(MSVC)
+        add_compile_options(/arch:AVX2)
+    else()
+        add_compile_options(-march=x86-64-v3)
+    endif()
+endif()
+
 add_subdirectory(core)
 add_subdirectory(engine)
 add_subdirectory(util)
