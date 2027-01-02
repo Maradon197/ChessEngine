@@ -87,6 +87,8 @@ private:
 	int pvLength[MAX_PLIES] = {};
 	Move previousPv[MAX_PLIES] = {};
 
+	std::vector<Move> skippedRootMoves;		//only filled during searchAlternatives
+
 	int previousPvLength = 0;
 	bool followingPv = false;
 
@@ -125,6 +127,11 @@ public:
 	//max_time_ms: SearchLimits::NO_SEARCH_TIME_LIMIT or a time budget, the result is the deepest one found in time
 	SearchResult searchPosition(BoardState& board, LegalMoveGenerator& gen,
 		Evaluator& eval, int depth, int64_t max_time_ms);
+
+	//the same search, but as if skipped_moves were not allowed in this position: skip the best move to get the second best
+	//(only at the root, further down they count again). bestMove is 0 if no legal move is left
+	SearchResult searchAlternatives(BoardState& board, LegalMoveGenerator& gen,
+		Evaluator& eval, int depth, int64_t max_time_ms, const std::vector<Move>& skipped_moves);
 };
 
 #endif //!INCLUDED__CHESS_ENGINE__STRESSED_RHEA_HPP

@@ -123,6 +123,13 @@ namespace {
 		return false;
 	}
 
+	void removeMoves(MoveList& list, const std::vector<Move>& unwanted) {
+		Move* const end = std::remove_if(list.moves, list.moves + list.count, [&](Move move) {
+			return std::find(unwanted.begin(), unwanted.end(), move) != unwanted.end();
+		});
+		list.count = static_cast<std::size_t>(end - list.moves);
+	}
+
 	void sortByScore(MoveList& list, EvalValue scores[]) {
 		for (std::size_t i = 1; i < list.count; ++i) {
 			const Move move = list.moves[i];
@@ -521,6 +528,7 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 
 	const Position& pos = this->board.getPosition();
 	MoveList root_moves = generator.generateLegalMovesInPosition(pos, this->board);
+	removeMoves(root_moves, skippedRootMoves);
 	orderMoves(root_moves, pos, NO_KILLER_PLY);
 
 	EvalValue root_scores[MAX_MOVES];
@@ -550,5 +558,14 @@ SearchResult Searcher::searchPosition(BoardState& board, LegalMoveGenerator& gen
 			break;
 	}
 	observer = saved_observer;
+	return result;
+}
+
+SearchResult Searcher::searchAlternatives(BoardState& board, LegalMoveGenerator& gen,
+	Evaluator& eval, int depth, int64_t max_time_ms, const std::vector<Move>& skipped_moves) {
+
+	skippedRootMoves = skipped_moves;
+	const SearchResult result = searchPosition(board, gen, eval, depth, max_time_ms);
+	skippedRootMoves.clear();
 	return result;
 }
