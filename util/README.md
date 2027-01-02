@@ -10,6 +10,7 @@ Everything on top of the core that the search doesn't need.
 | `position_extractor/` | computes component values and Rhea's eval for millions of labelled positions, writes `database/large` |
 | `sibling_finder/` | finds positions with nearly the same component values but very different labels |
 | `probe/` | moves single pieces of a position and compares Rhea with Stockfish |
+| `eval_lab/` | tunes the evaluation, tries out component pairs and plays matches between versions (own README) |
 
 `rhea_cli` and `position_extractor` are CMake targets, build them in Release. The Python tools need `pip install numpy faiss-cpu chess`; `probe` also needs Stockfish on the PATH or `--stockfish <path>`.
 
