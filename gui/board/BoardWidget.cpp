@@ -867,6 +867,12 @@ void BoardWidget::paintMaterial(QPainter& painter) const {
 		for (const PieceType type : {QUEEN, ROOK, BISHOP, KNIGHT, PAWN}) {
 			const int count = captured[opponent][static_cast<std::size_t>(type)];
 			for (int index = 0; index < count; ++index) {
+				if (opponent == BLACK && palette().color(QPalette::Window).lightness() < 128) {	//black on black: with a light edge
+					QTransform transform;
+					transform.translate(x, centerY);
+					transform.scale(icon, icon);
+					painter.strokePath(transform.map(getPieceShapes().solid[type]), QPen(QColor(200, 200, 200), std::max(1.5, icon * 0.07)));
+				}
 				paintPiece(painter, opponent, type, QPointF(x, centerY), icon);
 				x += icon * 0.42;
 			}
